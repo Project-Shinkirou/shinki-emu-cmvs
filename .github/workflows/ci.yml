@@ -105,12 +105,12 @@ jobs:
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build pkg-config nasm yasm clang libclang-dev autoconf automake libtool libltdl-dev autoconf-archive gperf bison flex python3-jinja2 python3-venv libasound2-dev libudev-dev libfontconfig1-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev libvulkan-dev
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build pkg-config nasm yasm clang libclang-dev autoconf automake libtool libltdl-dev autoconf-archive gperf bison flex python3-jinja2 python3-venv libasound2-dev libudev-dev libfontconfig1-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev libvulkan-dev zip unzip
       - name: Install pinned Android NDK and native tools
         if: matrix.android_abi
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build pkg-config nasm yasm clang libclang-dev autoconf autoconf-archive automake libtool-bin python3-jinja2 patch unzip
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build pkg-config nasm yasm clang libclang-dev autoconf autoconf-archive automake libtool-bin python3-jinja2 patch zip unzip
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           set +o pipefail
           yes | "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null
