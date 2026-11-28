@@ -64,7 +64,9 @@ static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
             header: abi::Header::of::<abi::Descriptor>(),
             family_id: bytes("cmvs"),
             plugin_id: bytes("shinki.emu.cmvs"),
-            version: bytes(env!("CARGO_PKG_VERSION")),
+            version: bytes(
+                option_env!("SHINKI_EMU_PRODUCT_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")),
+            ),
             capabilities: CAPABILITIES,
             formats: formats.as_ptr(),
             format_count: formats.len(),

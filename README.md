@@ -11,12 +11,32 @@ cargo build --locked --release -p shinki-emu-core-shinki-emu-cmvs
 cargo test --locked -p shinki-emu-cmvs --lib audio::native_mp3::tests::
 ```
 
+## CI packages
+
+[CI](.github/workflows/ci.yml) builds from this repository and a pinned CoreKit checkout. It resolves runtime and license dependencies from the Cargo build report, then stages and verifies each artifact before upload.
+
 | Output | Targets |
 | --- | --- |
-| Standalone core | Windows x64, Linux x64, macOS Intel and arm64, Android x64 and arm64 (API 28) |
-| Unsigned iOS framework input | iOS arm64 device, iOS arm64 and x64 simulators (minimum iOS 16) |
+| Standalone ZIP, `core.json`, and `receipt.json` | Windows x64, Linux x64, macOS Intel and arm64, Android x64 and arm64 (API 28) |
+| Already-linked framework staging input with `origin.json` | iOS arm64 device, iOS arm64 and x64 simulators (minimum iOS 16) |
 | Local OpenHarmony HAP input | `aarch64-unknown-linux-ohos`, DevEco native SDK via `OHOS_SDK_NATIVE` |
 
-iOS and OpenHarmony inputs are for host composition and are not independently installable. OpenHarmony's host composes the dylib as `libshinki_emu_core_cmvs.so`. CI build artifacts are for native validation; a distributable package also requires the resolved runtime, notices, and manifest checks.
+Pushes and pull requests use version `0.0.0-ci.<run-number>`. To stage a release candidate, dispatch CI with an exact SemVer such as `0.1.0-rc.1`. The native ABI descriptor uses that build version, and the package records this repository's exact checkout commit. Private repositories upload verified CI artifacts; public uploads require license review and the `upload_reviewed_public_artifact` dispatch option. The workflow does not publish releases.
+
+### Local OpenHarmony input
+
+Use the DevEco OpenHarmony native SDK 5.0.5 (API 17). Set `OHOS_SDK_NATIVE` to its `sdk/default/openharmony/native` directory and configure the ARM64 Clang wrappers and linker as described in the [Rust OpenHarmony target guide](https://doc.rust-lang.org/rustc/platform-support/openharmony.html). With those tools on `PATH`, build the local HAP input:
+
+```sh
+rustup target add aarch64-unknown-linux-ohos
+export CC_aarch64_unknown_linux_ohos=aarch64-unknown-linux-ohos-clang.sh
+export CXX_aarch64_unknown_linux_ohos=aarch64-unknown-linux-ohos-clang++.sh
+mkdir -p .work
+cargo build --locked --release --lib -p shinki-emu-core-shinki-emu-cmvs \
+  --target aarch64-unknown-linux-ohos --message-format=json-render-diagnostics \
+  > .work/ohos-cargo.jsonl
+```
+
+Use that JSON log with the same CoreKit resolver, staging tool, and verifier as CI, passing `--target aarch64-unknown-linux-ohos --mode signed-input`. The OpenHarmony host composes the library as `libshinki_emu_core_cmvs.so`. The iOS and OpenHarmony inputs are for host composition; the host handles bundle signing.
 
 This repository contains no games. The Noto Sans JP fallback and the synthetic MP3 regression fixture retain their [provenance](ORIGINS.md). Source code is available under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE); see [third-party notices](THIRD_PARTY_NOTICES.md).
