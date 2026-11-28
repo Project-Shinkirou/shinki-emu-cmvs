@@ -1,0 +1,48 @@
+[workspace]
+resolver = "3"
+members = [
+    "Source/Cores/shinki.emu.cmvs",
+    "Source/Families/shinki-emu-cmvs",
+]
+
+[workspace.package]
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.99"
+version = "0.1.0"
+
+[workspace.dependencies]
+encoding_rs = "0.8.42"
+fontdb = "=0.24.0"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "bmp"] }
+kira = { version = "=0.12.5", default-features = false }
+parking_lot = "0.13.0"
+pollster = "1.0.1"
+postcard = { version = "1.1.3", features = ["alloc"] }
+roukaku-byte-source = { git = "https://github.com/Project-Shinkirou/RoukakuEngine", rev = "794891a13f4daae32046871cba5fa4ca3e3b87db" }
+roukaku-core = { git = "https://github.com/Project-Shinkirou/RoukakuEngine", rev = "794891a13f4daae32046871cba5fa4ca3e3b87db" }
+roukaku-media-core = { git = "https://github.com/Project-Shinkirou/RoukakuEngine", rev = "794891a13f4daae32046871cba5fa4ca3e3b87db" }
+roukaku-platform = { git = "https://github.com/Project-Shinkirou/RoukakuEngine", rev = "794891a13f4daae32046871cba5fa4ca3e3b87db" }
+roukaku-platform-common = { git = "https://github.com/Project-Shinkirou/RoukakuEngine", rev = "794891a13f4daae32046871cba5fa4ca3e3b87db" }
+roukaku-text = { git = "https://github.com/Project-Shinkirou/RoukakuEngine", rev = "794891a13f4daae32046871cba5fa4ca3e3b87db" }
+schemars = { version = "1.2.3", features = ["uuid1"] }
+serde = { version = "1.0.229", features = ["derive", "rc"] }
+serde_json = "1.0.154"
+sha2 = "0.11.1"
+shinki-emu-abi = { path = "../CoreKit/Source/FamilyApi/shinki-emu-abi" }
+shinki-emu-build = { path = "../CoreKit/Source/Tools/shinki-emu-build" }
+shinki-emu-sdk = { path = "../CoreKit/Source/SDK/shinki-emu-sdk", default-features = false }
+symphonia = { version = "0.6.1", features = ["all"] }
+tempfile = "3.27.0"
+time = { version = "0.3.55", features = ["formatting"] }
+tracing = "0.1.44"
+wgpu = { version = "30.0.1", features = ["static-dxc"] }
+
+[patch.crates-io]
+ffmpeg-sys-next = { git = "https://github.com/Project-Shinkirou/rust-ffmpeg-sys", rev = "4d990f745d3605142240cb897063af12e20f7c2d" }
+kira = { git = "https://github.com/Project-Shinkirou/kira.git", rev = "d3b2c85160361adcd7c899bfd91c09b31cf7979c" }
+
+# Unify the pinned FFmpeg fork's legacy dependency source with CoreKit.
+[patch."https://github.com/Project-Shinkirou/ShinkiEMU"]
+shinki-emu-build = { path = "../CoreKit/Source/Tools/shinki-emu-build" }
+shinki-emu-ffmpeg = { path = "../CoreKit/Source/Native/shinki-emu-ffmpeg" }

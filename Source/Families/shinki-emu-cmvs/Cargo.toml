@@ -1,0 +1,52 @@
+[package]
+name = "shinki-emu-cmvs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+build = "build.rs"
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = []
+dynamic-plugin-export = []
+video-ffmpeg = ["shinki-emu-sdk/video-ffmpeg"]
+
+[dependencies]
+shinki-emu-abi = { workspace = true, features = ["diagnostic-bridge"] }
+roukaku-byte-source = { workspace = true }
+shinki-emu-sdk = { workspace = true, features = ["archive", "cache", "image", "audio", "text", "runtime", "gpu-render"] }
+roukaku-text = { workspace = true }
+fontdb.workspace = true
+configparser = "=3.3.0"
+kira.workspace = true
+symphonia.workspace = true
+roukaku-media-core = { workspace = true }
+roukaku-platform = { workspace = true }
+roukaku-platform-common = { workspace = true }
+pollster.workspace = true
+wgpu.workspace = true
+encoding_rs.workspace = true
+image = { workspace = true, features = ["ico", "bmp"] }
+md-5 = "0.10"
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+roukaku-core = { workspace = true }
+skrifa = "=0.44.0"
+postcard.workspace = true
+tracing.workspace = true
+time.workspace = true
+chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
+
+[target.'cfg(not(target_env = "ohos"))'.dependencies]
+shinki-emu-sdk = { workspace = true, features = ["device-audio"] }
+
+[build-dependencies]
+shinki-emu-build.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+parking_lot.workspace = true

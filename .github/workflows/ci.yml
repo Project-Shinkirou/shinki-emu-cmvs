@@ -1,0 +1,116 @@
+name: CMVS core CI
+on:
+  push:
+    branches: [main, 'release/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-pc-windows-msvc, runner: windows-2022, library: shinki_emu_cmvs.dll, mode: standalone }
+          - { target: x86_64-unknown-linux-gnu, runner: ubuntu-24.04, library: libshinki_emu_cmvs.so, mode: standalone }
+          - { target: x86_64-apple-darwin, runner: macos-15-intel, library: libshinki_emu_cmvs.dylib, mode: standalone }
+          - { target: aarch64-apple-darwin, runner: macos-15, library: libshinki_emu_cmvs.dylib, mode: standalone }
+          - { target: aarch64-linux-android, runner: ubuntu-24.04, library: libshinki_emu_cmvs.so, mode: standalone, android_abi: arm64-v8a }
+          - { target: x86_64-linux-android, runner: ubuntu-24.04, library: libshinki_emu_cmvs.so, mode: standalone, android_abi: x86_64 }
+          - { target: aarch64-apple-ios, runner: macos-15, library: libshinki_emu_cmvs.dylib, mode: signed-input }
+          - { target: aarch64-apple-ios-sim, runner: macos-15, library: libshinki_emu_cmvs.dylib, mode: signed-input }
+          - { target: x86_64-apple-ios, runner: macos-15-intel, library: libshinki_emu_cmvs.dylib, mode: signed-input }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    env:
+      TARGET: ${{ matrix.target }}
+      MODE: ${{ matrix.mode }}
+      COREKIT_REV: d3a78f6b55955f88fe878b16c972dbd0f784776d
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: always
+    defaults:
+      run:
+        shell: bash
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: core
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Require exact CoreKit revision
+        working-directory: .
+        run: '[[ "$COREKIT_REV" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@v7
+        with:
+          repository: Project-Shinkirou/ShinkiEMU-CoreKit
+          ref: ${{ env.COREKIT_REV }}
+          path: CoreKit
+          lfs: true
+          persist-credentials: false
+      - name: Check native build inputs
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C ../CoreKit rev-parse HEAD)" = "$COREKIT_REV"
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/shinki-target" >> "$GITHUB_ENV"
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - uses: ilammy/setup-nasm@v1
+        if: runner.os != 'Linux'
+        with:
+          version: '3.02'
+      - name: Install desktop Linux prerequisites
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build pkg-config nasm yasm clang libclang-dev autoconf automake libtool libltdl-dev autoconf-archive gperf bison flex python3-jinja2 python3-venv libasound2-dev libudev-dev libfontconfig1-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev libvulkan-dev
+      - name: Install pinned Android NDK and native tools
+        if: matrix.android_abi
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build pkg-config nasm yasm clang libclang-dev autoconf autoconf-archive automake libtool-bin python3-jinja2 patch unzip
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null
+          set -o pipefail
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" 'ndk;30.0.16248370'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+          cargo install cargo-ndk --version 4.1.2 --locked
+      - run: rustup target add "$TARGET"
+      - name: Build native CMVS
+        env:
+          ANDROID_ABI: ${{ matrix.android_abi }}
+        run: |
+          mkdir -p .work
+          args=(--locked --release --lib -p shinki-emu-core-shinki-emu-cmvs --target "$TARGET" --message-format=json-render-diagnostics)
+          if [[ -n "$ANDROID_ABI" ]]; then
+            cargo ndk-env --target "$TARGET" -P 28 --json > .work/ndk-env.json
+            ndk_env=$(jq -er 'to_entries[] | "\(.key)=\(.value)"' .work/ndk-env.json)
+            while IFS= read -r setting; do export "$setting"; done <<< "$ndk_env"
+            export CARGO_NDK_HOME="$ANDROID_NDK_HOME" _CARGO_NDK_LINK_CLANG="${CLANG_PATH:?missing NDK clang}" _CARGO_NDK_LINK_TARGET="--target=${TARGET}28"
+            export SHINKI_EMU_ANDROID_NATIVE_API=28
+          fi
+          if [[ "$MODE" == signed-input ]]; then
+            IPHONEOS_DEPLOYMENT_TARGET=16.0 cargo rustc "${args[@]}" --crate-type cdylib -- -C 'link-arg=-Wl,-install_name,@rpath/shinki.emu.cmvs.framework/shinki.emu.cmvs' | tee .work/cargo.jsonl
+          elif [[ "$TARGET" == *-apple-darwin ]]; then
+            MACOSX_DEPLOYMENT_TARGET=13.0 cargo build "${args[@]}" | tee .work/cargo.jsonl
+          else
+            cargo build "${args[@]}" | tee .work/cargo.jsonl
+          fi
+      - name: Run portable CMVS regressions
+        if: matrix.mode == 'standalone' && !matrix.android_abi
+        run: |
+          cargo test --locked -p shinki-emu-cmvs --lib --target "$TARGET" audio::native_mp3::tests::
+          cargo test --locked -p shinki-emu-cmvs --lib --target "$TARGET" --features dynamic-plugin-export dynamic_initialize_installs_module_bridge_and_rejects_sink_replacement
+          cargo test --locked -p shinki-emu-cmvs --lib --target "$TARGET" cpz::tests::
+      - uses: actions/upload-artifact@v7
+        if: github.event.repository.private == true
+        with:
+          name: cmvs-native-${{ matrix.target }}
+          path: ${{ env.CARGO_TARGET_DIR }}/${{ matrix.target }}/release/${{ matrix.library }}
+          if-no-files-found: error

@@ -1,0 +1,101 @@
+use super::*;
+
+pub(crate) fn fixture() -> (tempfile::TempDir, CmvsArchive) {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("archive.cpz");
+    std::fs::write(&path, b"fixture source").unwrap();
+    let metadata = std::fs::metadata(&path).unwrap();
+    let bytes = OwnedByteBuffer::from(b"decoded bytes".to_vec());
+    let uri = "cmvs:/test.bin";
+    // Prepopulate only the decoded-entry cache. This test exercises storage
+    // ownership and source invalidation, not CPZ decryption or mounting.
+    let archive = CmvsArchive {
+        game_root: None,
+        prefix: "cmvs:/".into(),
+        archives: vec![ArchiveFile {
+            role: "test".into(),
+            path: path.clone(),
+            source_stamp: source_stamp(&metadata).unwrap(),
+            header: CmvsCpzHeader {
+                version: CmvsCpzVersion::Cpz5,
+                directory_count: 0,
+                directory_entries_size: 0,
+                file_entries_size: 0,
+                index_offset: 0,
+                index_size: 0,
+                master_key: None,
+                entry_key: None,
+                index_key_size: None,
+                cmvs_md5: None,
+                index_md5: None,
+                encrypted_entries: true,
+                entry_name_offset: 0,
+            },
+        }],
+        entries: BTreeMap::from([(
+            uri.into(),
+            MountedEntry {
+                ordinal: 0,
+                uri: uri.into(),
+                entry_id: "test-0".into(),
+                archive: 0,
+                descriptor: Cpz5IndexEntry {
+                    relative_path: "test.bin".into(),
+                    offset: 0,
+                    stored_size: bytes.len() as u64,
+                    checksum: 0,
+                    key: 0,
+                },
+            },
+        )]),
+        loose: BTreeMap::new(),
+        scheme: CmvsSchemeProfile {
+            version: 5,
+            cpz5_secret: vec![0; 24],
+            md5_variant: "A".into(),
+            decoder_factor: 0,
+            entry_init_key: 0,
+            entry_sub_key: 0,
+            entry_tail_key: 0,
+            entry_key_pos: 0,
+            index_seed: 0,
+            index_addend: 0,
+            index_subtrahend: 0,
+            dir_key_addend: vec![0; 4],
+        },
+        ephemeral_entry: Mutex::new(Some(("test-0".into(), bytes))),
+    };
+    (root, archive)
+}
+
+#[test]
+fn cached_ranges_share_storage_and_survive_cache_release() {
+    let (_root, archive) = fixture();
+    let path = archive.archives[0].path.clone();
+    let uri = "cmvs:/test.bin";
+    let pointer = archive
+        .ephemeral_entry
+        .lock()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .1
+        .as_ptr();
+    let first = archive.read_range(uri, 0, 7).unwrap();
+    let second = archive.read_range(uri, 8, 5).unwrap();
+    assert!(first.cache_hit && second.cache_hit);
+    assert_eq!(first.bytes.as_ptr(), pointer);
+    assert_eq!(second.bytes.as_ptr(), pointer.wrapping_add(8));
+    assert!(!first.eof);
+    assert!(second.eof);
+    // Source changes still invalidate cached reads.
+    std::fs::write(&path, b"changed").unwrap();
+    assert_eq!(
+        archive.read_range(uri, 0, 1).unwrap_err().code(),
+        "SHINKI_EMU_CMVS_SOURCE_CHANGED"
+    );
+    archive.ephemeral_entry.lock().unwrap().take();
+    drop(archive);
+    assert_eq!(first.bytes.as_slice(), b"decoded");
+    assert_eq!(second.bytes.as_slice(), b"bytes");
+}
