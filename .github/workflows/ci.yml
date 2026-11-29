@@ -92,11 +92,17 @@ jobs:
         if: runner.os == 'Windows'
         with:
           arch: x64
-      - name: Check Windows SDK and MSVC redistributable paths
+      - name: Select the MSVC tools in Git Bash
         if: runner.os == 'Windows'
         run: |
           test -d "${WindowsSdkDir:?Windows SDK path not exported}"
           test -d "${VCToolsRedistDir:?MSVC redistributable path not exported}/x64"
+          # Bash prepends Git's usr/bin, which also contains link.exe.
+          msvc_bin="$(cygpath -u "${VCToolsInstallDir:?MSVC tools path not exported}")/bin/Hostx64/x64"
+          test -x "$msvc_bin/link.exe"
+          startup="$(cygpath -u "$RUNNER_TEMP")/shinki-msvc-env.sh"
+          printf 'export PATH=%q:"$PATH"\n' "$msvc_bin" > "$startup"
+          printf 'BASH_ENV=%s\n' "$startup" >> "$GITHUB_ENV"
       - uses: ilammy/setup-nasm@v1
         if: runner.os != 'Linux'
         with:
