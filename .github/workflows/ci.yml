@@ -37,7 +37,7 @@ jobs:
     env:
       TARGET: ${{ matrix.target }}
       MODE: ${{ matrix.mode }}
-      COREKIT_REV: 58d00070ebe02030de1cde9e3d91abd696201067
+      COREKIT_REV: ed344e07b3e4a29cbaca168a135050327300060a
       CORE_REPO: https://github.com/${{ github.repository }}
       PLUGIN_ID: shinki.emu.cmvs
       PRODUCER: shinki-emu-cmvs

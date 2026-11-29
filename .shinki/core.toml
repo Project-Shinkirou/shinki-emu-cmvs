@@ -1,0 +1,9 @@
+repo = "https://github.com/Project-Shinkirou/shinki-emu-cmvs"
+plugin_id = "shinki.emu.cmvs"
+
+[ohos]
+producer = "shinki-emu-cmvs"
+library_package = "shinki-emu-core-shinki-emu-cmvs"
+
+[ohos.targets]
+aarch64-unknown-linux-ohos = { soname = "libshinki_emu_core_cmvs.so", workflow = true }

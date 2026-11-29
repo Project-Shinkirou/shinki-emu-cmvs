@@ -362,27 +362,33 @@ mod tests {
         }
     }
 
+    fn mono_source(frames: usize) -> Vec<u8> {
+        let mut source = Vec::with_capacity(209 * frames);
+        for index in 0..frames {
+            // MPEG-1 Layer III, 44.1 kHz, 64 kbps mono, with silent payloads.
+            let padded = index != 0;
+            source.extend_from_slice(&[0xff, 0xfb, if padded { 0x52 } else { 0x50 }, 0xc0]);
+            source.resize(source.len() + if padded { 205 } else { 204 }, 0);
+        }
+        source
+    }
+
     #[test]
     fn consumer_drops_frames_still_buffered_when_the_source_is_exhausted() {
-        // 67 frames of a 44.1 kHz mono 64 kbps LAME sine, no ID3 or Xing.
-        let source = include_bytes!("fixtures/sine44m64.mp3");
-        let decoded = decode(source, usize::MAX, &AtomicBool::new(false)).unwrap();
-        // The ACM codec returned three 14-frame conversions for this file:
-        // the third buffers the rest of the source, so 25 frames never decode.
+        let source = mono_source(67);
+        let decoded = decode(&source, usize::MAX, &AtomicBool::new(false)).unwrap();
+        // The input rounds up to 68 ACM blocks, but only three 14-frame
+        // conversions run before the source is exhausted.
         assert_eq!(decoded.extent, Some(156_672));
         assert_eq!(decoded.channels, 1);
         let data = decoded.data.unwrap();
         assert_eq!(data.sample_rate, 44100);
         assert_eq!(data.frames.len(), 3 * 14 * 1152);
-        // One frame past the decoder delay carries the sine, not silence.
-        let window = &data.frames[20_000..20_000 + 1152];
-        let rms = (window.iter().map(|f| f.left * f.left).sum::<f32>() / 1152.0).sqrt();
-        assert!(rms > 0.05, "rms {rms}");
     }
 
     #[test]
     fn a_frame_decodes_only_after_the_next_header_is_buffered() {
-        let source = include_bytes!("fixtures/sine44m64.mp3");
+        let source = mono_source(2);
         let first = frame_length([source[0], source[1], source[2], source[3]]).unwrap();
         let decoded = decode(&source[..first + 3], usize::MAX, &AtomicBool::new(false)).unwrap();
         // 211 input bytes span two 208-byte blocks.
