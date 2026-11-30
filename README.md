@@ -21,7 +21,13 @@ cargo test --locked -p shinki-emu-cmvs --lib audio::native_mp3::tests::
 | Already-linked framework staging input with `origin.json` | iOS arm64 device, iOS arm64 and x64 simulators (minimum iOS 16) |
 | Local OpenHarmony HAP input | `aarch64-unknown-linux-ohos`, DevEco native SDK via `OHOS_SDK_NATIVE` |
 
-Pushes and pull requests use version `0.0.0-ci.<run-number>`. To stage a release candidate, dispatch CI with an exact SemVer such as `0.1.0-rc.1`. The native ABI descriptor uses that build version, and the package records this repository's exact checkout commit. Private repositories upload verified CI artifacts; public uploads require license review and the `upload_reviewed_public_artifact` dispatch option. The workflow does not publish releases.
+Branch pushes and pull requests use version `0.0.0-ci.<run-number>`. To stage a release candidate, dispatch CI with an exact SemVer such as `0.1.0-rc.1`. The native ABI descriptor uses that build version, and the package records this repository's exact checkout commit. Outside release runs, private repositories upload verified CI artifacts; public uploads require license review and the `upload_reviewed_public_artifact` dispatch option.
+
+### Publish a standalone release
+
+1. Review redistribution and publish the required ShinkiEMU Manager release first. Have the matching source manifest available from [ShinkiEMU-Sources](https://github.com/Project-Shinkirou/ShinkiEMU-Sources/releases) at `releases/download/<tag>/manifest.json`.
+2. On a reviewed commit already on this repository's `main`, create and push a new `core-shinki-emu-cmvs-v<SemVer>` tag, for example `core-shinki-emu-cmvs-v1.2.3`. Reserve creation, updates, and deletion of these tags for release maintainers in the repository ruleset.
+3. CI builds version `<SemVer>` and publishes only the verified standalone ZIPs after all six standalone targets succeed. iOS and OpenHarmony composition inputs stay separate. If the build needs a retry, rerun all jobs for that tag run.
 
 ### Local OpenHarmony input
 
