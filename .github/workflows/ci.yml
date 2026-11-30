@@ -2,7 +2,7 @@ name: CMVS core CI
 on:
   push:
     branches: [main, 'release/**']
-    tags: ['core-shinki-emu-cmvs-v[0-9]+.[0-9]+.[0-9]+*']
+    tags: ['**']
   pull_request:
   workflow_dispatch:
     inputs:
@@ -33,30 +33,20 @@ jobs:
           ref: refs/heads/main
           fetch-depth: 0
           persist-credentials: false
-      - name: Require the owner release tag and main ancestry
+      - name: Require the owner repository and main ancestry
         id: tag
         if: github.event_name == 'push' && github.ref_type == 'tag'
         shell: bash
-        env:
-          LC_ALL: C
         run: |
-          prefix=core-shinki-emu-cmvs-v
-          version=${GITHUB_REF_NAME#"$prefix"}
-          num='(0|[1-9][0-9]*)'
-          pre="($num|[0-9]*[A-Za-z-][A-Za-z0-9-]*)"
-          build='[A-Za-z0-9-]+'
-          if [[ "$GITHUB_REPOSITORY" != Project-Shinkirou/shinki-emu-cmvs ||
-                "$GITHUB_REF_NAME" != "$prefix$version" ||
-                ! "$version" =~ ^$num\.$num\.$num(-$pre(\.$pre)*)?(\+$build(\.$build)*)?$ ||
-                ${#version} -gt 64 || "$version" == 0.0.0-local ]]; then
-            echo "::error::Expected the owner core release tag $prefix<SemVer>."
+          if [[ "$GITHUB_REPOSITORY" != Project-Shinkirou/shinki-emu-cmvs ]]; then
+            echo "::error::Release tags must be pushed in the owner repository."
             exit 1
           fi
           if ! git merge-base --is-ancestor "$GITHUB_SHA" HEAD; then
             echo "::error::The tagged commit must be reachable from main."
             exit 1
           fi
-          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+          printf 'version=%s\n' "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
       - name: Select the CI matrix
         id: matrix
         shell: bash
@@ -96,6 +86,9 @@ jobs:
       PRODUCER: shinki-emu-cmvs
       LIBRARY_PACKAGE: shinki-emu-core-shinki-emu-cmvs
       SHINKI_EMU_PRODUCT_SOURCE_COMMIT: ${{ github.sha }}
+      SHINKI_EMU_PRODUCT_VERSION: >-
+        ${{ case(github.event_name == 'workflow_dispatch', inputs.version,
+          needs.plan.outputs.version || format('0.0.0-ci.{0}', github.run_number)) }}
       CARGO_INCREMENTAL: '0'
       CARGO_TERM_COLOR: always
     defaults:
@@ -122,28 +115,10 @@ jobs:
         with:
           python-version: '3.11'
       - name: Check native build inputs
-        env:
-          REQUESTED_VERSION: ${{ inputs.version }}
-          RELEASE_VERSION: ${{ needs.plan.outputs.version }}
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C ../CoreKit rev-parse HEAD)" = "$COREKIT_REV"
           echo "CARGO_TARGET_DIR=$RUNNER_TEMP/shinki-target" >> "$GITHUB_ENV"
-          version="0.0.0-ci.$GITHUB_RUN_NUMBER"
-          if [[ -n "$RELEASE_VERSION" ]]; then
-            version="$RELEASE_VERSION"
-          elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            version="$REQUESTED_VERSION"
-          fi
-          num='(0|[1-9][0-9]*)'
-          pre="($num|[0-9]*[A-Za-z-][A-Za-z0-9-]*)"
-          build='[A-Za-z0-9-]+'
-          if [[ ! "$version" =~ ^$num\.$num\.$num(-$pre(\.$pre)*)?(\+$build(\.$build)*)?$ ||
-                ${#version} -gt 64 || "$version" == 0.0.0-local ]]; then
-            echo "::error::version must be an exact product SemVer"
-            exit 1
-          fi
-          printf 'SHINKI_EMU_PRODUCT_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
         with:
@@ -248,9 +223,9 @@ jobs:
     permissions:
       contents: write
       actions: read
-    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-publish.yml@31f11bc0322af82a0faaff471d6d33a83bfe6404
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-publish.yml@25fd3325c0e7cc9dfc22ae552e3af7346c6f253e
     with:
-      corekit-rev: 31f11bc0322af82a0faaff471d6d33a83bfe6404
+      corekit-rev: 25fd3325c0e7cc9dfc22ae552e3af7346c6f253e
       plugin-id: shinki.emu.cmvs
       targets: ${{ needs.plan.outputs.targets }}
       artifact-pattern: standalone-shinki.emu.cmvs-*
