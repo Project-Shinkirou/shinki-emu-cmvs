@@ -2,6 +2,21 @@
 
 First-party CMVS/PS2A engine with the ShinkiEMU C ABI v3 (`shinki.emu.cmvs`). The dynamic entry exports `shinki_emu_query`; static hosts call `cmvs_query`. See the [engine notes](Source/Families/shinki-emu-cmvs/README.md), [formats and behavior](docs/en/cores/shinki-emu-cmvs.md), and [source origins](ORIGINS.md).
 
+## Screenshots
+
+Captured directly with `shinki-emu-headless run` (`shinki.emu.cmvs` 0.1.0-beta.5, 1280×720) using user-supplied game data (*Hapymaher RE*).
+
+<table>
+  <tr>
+    <td><img src="docs/assets/screenshots/title.webp" alt="Shinki CMVS headless capture — Hapymaher RE title screen"></td>
+    <td><img src="docs/assets/screenshots/gameplay.webp" alt="Shinki CMVS headless capture — Hapymaher RE in-game dialogue scene"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Title screen &amp; animated petal/sprite compositing</sub></td>
+    <td align="center"><sub>In-game dialogue window &amp; glyph rendering</sub></td>
+  </tr>
+</table>
+
 ## Build and test
 
 For local staging, place the ShinkiEMU-CoreKit checkout at `../CoreKit` at the exact revision in [CI](.github/workflows/ci.yml). Use the Rust toolchain in `rust-toolchain.toml` and install the native tools listed in CI.
