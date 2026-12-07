@@ -70,9 +70,9 @@ jobs:
               {"target":"x86_64-apple-ios","runner":"macos-15-intel","mode":"signed-input"}
             ]
         run: |
-          rows=$(jq -c --arg release "$RELEASE_VERSION" --arg standalone "$STANDALONE_ONLY" 'map(select(($release == "" and $standalone != "true") or .mode == "standalone"))' <<< "$ROWS")
+          rows=$(jq -c --arg release "$RELEASE_VERSION" --arg standalone "$STANDALONE_ONLY" 'map(select(($release == "" and $standalone != "true") or .mode == "standalone" or ($release != "" and .target == "aarch64-apple-ios")))' <<< "$ROWS")
           matrix=$(jq -c '{include: .}' <<< "$rows")
-          targets=$(jq -c 'map(.target)' <<< "$rows")
+          targets=$(jq -c 'map(.target) + ["aarch64-unknown-linux-ohos"]' <<< "$rows")
           printf 'matrix=%s\ntargets=%s\n' "$matrix" "$targets" >> "$GITHUB_OUTPUT"
 
   core:
@@ -212,6 +212,22 @@ jobs:
             --plugin-id "$PLUGIN_ID" --target "$TARGET" --mode "$MODE"
           python -B core/.github/scripts/verify_runtime.py core-artifact --corekit CoreKit \
             --plugin-id "$PLUGIN_ID" --target "$TARGET" --mode "$MODE"
+      - name: Package the iOS device release input
+        if: needs.plan.outputs.version != '' && matrix.target == 'aarch64-apple-ios'
+        working-directory: .
+        run: >
+          python -B core/.github/scripts/mobile-package.py --corekit CoreKit package
+          --stage core-artifact --source core --target "$TARGET" --plugin-id "$PLUGIN_ID"
+          --producer "$PRODUCER" --library-package "$LIBRARY_PACKAGE"
+          --cargo-messages core/.work/cargo.jsonl --closure core/.work/closure.json --output mobile-zip
+      - uses: actions/upload-artifact@v7
+        if: needs.plan.outputs.version != '' && matrix.target == 'aarch64-apple-ios'
+        with:
+          name: standalone-shinki.emu.cmvs-aarch64-apple-ios
+          path: mobile-zip/
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
       - uses: actions/upload-artifact@v7
         if: >-
           (needs.plan.outputs.version != '' && matrix.mode == 'standalone') ||
@@ -224,15 +240,70 @@ jobs:
           compression-level: 0
           overwrite: ${{ needs.plan.outputs.version != '' }}
 
+  ohos:
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    uses: ./.github/workflows/ohos-input.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+
   publish:
-    needs: [plan, core]
+    needs: [plan, core, ohos]
     if: github.repository_owner == 'Project-Shinkirou' && needs.plan.outputs.version != ''
     permissions:
       contents: write
       actions: read
-    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-publish.yml@3b1d6e97dcfae94a6fa7b2991014cf89ea9059e9
-    with:
-      corekit-rev: 3b1d6e97dcfae94a6fa7b2991014cf89ea9059e9
-      plugin-id: shinki.emu.cmvs
-      targets: ${{ needs.plan.outputs.targets }}
-      artifact-pattern: standalone-shinki.emu.cmvs-*
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: publish-core-${{ github.ref }}
+      cancel-in-progress: false
+    timeout-minutes: 45
+    env:
+      COREKIT_REV: 3b1d6e97dcfae94a6fa7b2991014cf89ea9059e9
+      CORE_REPO: https://github.com/${{ github.repository }}
+      CORE_PLUGIN: shinki.emu.cmvs
+      CORE_TARGETS: ${{ needs.plan.outputs.targets }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+    steps:
+      - name: Require an exact CoreKit source commit
+        shell: bash
+        run: '[[ "$COREKIT_REV" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          path: producer
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require the tag to name a commit on the owner default branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C producer merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: Project-Shinkirou/ShinkiEMU-CoreKit
+          ref: ${{ env.COREKIT_REV }}
+          path: corekit
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: staged
+          pattern: standalone-shinki.emu.cmvs-*
+      - name: Validate and publish only the owner CI ZIPs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          args=()
+          for receipt in staged/receipt.json staged/*/receipt.json; do
+            [[ -f "$receipt" ]] || continue
+            args+=(--artifact "${receipt%/*}")
+          done
+          if (( ${#args[@]} == 0 )); then
+            echo '::error::No downloaded core artifact receipts found'
+            exit 1
+          fi
+          python3 -B producer/.github/scripts/mobile-package.py --corekit corekit publish --source producer \
+            --repo "$CORE_REPO" --commit "$(git -C producer rev-parse HEAD)" --tag "$GITHUB_REF_NAME" \
+            --plugin-id "$CORE_PLUGIN" --targets "$CORE_TARGETS" --publish "${args[@]}"
