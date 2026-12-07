@@ -428,7 +428,7 @@ fn linked_children_sort_independently_and_negative_order_skips_only_that_child()
         .filter_map(|command| match command {
             SceneCommand::Sprite { id, .. }
             | SceneCommand::Mesh2D { id, .. }
-            | SceneCommand::LinearGlyphRun { id, .. } => Some(id.as_str()),
+            | SceneCommand::GlyphRun { id, .. } => Some(id.as_str()),
             _ => None,
         })
         .collect();

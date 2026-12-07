@@ -557,6 +557,7 @@ mod tests {
                             x: 12 + offset[0],
                             y: 10 + offset[1],
                             rotation_quadrants: 0,
+                            raster_placement: None,
                         }]
                         .into(),
                         rgba: [255; 4],

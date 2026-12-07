@@ -491,7 +491,7 @@ fn collect_text_groups(
                     .pop()
                     .ok_or_else(|| error("SHINKI_EMU_CMVS_TEXT_COMMAND"))?;
             }
-            SceneCommand::LinearGlyphRun { .. } => {
+            SceneCommand::GlyphRun { .. } => {
                 let owner = owners
                     .next()
                     .ok_or_else(|| error("SHINKI_EMU_CMVS_TEXT_COMMAND"))?;

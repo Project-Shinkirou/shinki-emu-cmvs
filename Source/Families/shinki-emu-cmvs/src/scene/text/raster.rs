@@ -2,7 +2,7 @@
 //! their scene resources, on the portable glyph rasterizer in `outline`.
 use super::*;
 use crate::{CmvsNativeCustomGlyphBitmap, CmvsNativeFontRasterState, CmvsNativeTextGlyph};
-use roukaku_media_core::{GlyphBitmap, GlyphBitmapFormat, GlyphInstance};
+use roukaku_media_core::{BlendMode, GlyphBitmap, GlyphBitmapFormat, GlyphInstance};
 use std::{
     collections::{BTreeSet, btree_map::Entry},
     sync::Mutex,
@@ -507,13 +507,14 @@ impl NativeRasterRenderer {
                     });
                 }
                 owners.push(index);
-                commands.push(SceneCommand::LinearGlyphRun {
+                commands.push(SceneCommand::GlyphRun {
                     id: run.id.clone(),
                     glyphs: vec![GlyphInstance {
                         resource_id: variant.resource_id.clone(),
                         x: point[0],
                         y: point[1],
                         rotation_quadrants: 0,
+                        raster_placement: None,
                     }]
                     .into(),
                     rgba: if mask_only {
@@ -527,6 +528,7 @@ impl NativeRasterRenderer {
                         [255; 4]
                     },
                     opacity: run.visual[0],
+                    blend: BlendMode::Alpha,
                 });
                 if run.visual[1] != 1.0 {
                     commands.push(SceneCommand::PopTransform);

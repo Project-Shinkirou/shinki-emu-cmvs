@@ -327,7 +327,7 @@ fn real_voice_generations_hold_339_and_344_until_consumed_end_then_native_postro
 }
 
 #[test]
-fn resource_source_failure_is_native_false_and_retains_descriptor_while_bridge_failure_is_fatal() {
+fn resource_source_failure_is_native_false_and_retains_descriptor_while_cancellation_propagates() {
     let (_root, archive, mut vm) = fixture();
     let (mut bridge, control) = OutputControl::new();
     command(
@@ -351,7 +351,7 @@ fn resource_source_failure_is_native_false_and_retains_descriptor_while_bridge_f
             .unwrap_err()
             .code
             .as_str(),
-        "SHINKI_EMU_CMVS_AUDIO_WORKER"
+        "SHINKI_EMU_CMVS_CANCELLED"
     );
     drop(control);
 }

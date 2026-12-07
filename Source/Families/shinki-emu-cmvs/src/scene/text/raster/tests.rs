@@ -88,7 +88,7 @@ fn solid_inline_colors_share_one_coverage_upload() {
     let colors: Vec<_> = commands
         .iter()
         .filter_map(|command| match command {
-            SceneCommand::LinearGlyphRun { glyphs, rgba, .. } => {
+            SceneCommand::GlyphRun { glyphs, rgba, .. } => {
                 assert_eq!(&glyphs[0].resource_id, upload);
                 Some(*rgba)
             }
@@ -217,7 +217,7 @@ fn custom_descriptor_changes_update_advance_without_reuploading_pixels() {
             .iter()
             .any(|command| matches!(command, SceneCommand::UploadGlyph { .. }))
     );
-    let SceneCommand::LinearGlyphRun { glyphs, .. } = &commands[1] else {
+    let SceneCommand::GlyphRun { glyphs, .. } = &commands[1] else {
         panic!("missing retained custom draw")
     };
     assert_eq!(glyphs[0].resource_id, resource_id);

@@ -140,7 +140,7 @@ fn presentation_density_preserves_gradient_queue_clip_and_gaiji_at_fractional_sc
         commands
             .iter()
             .filter_map(|cmd| match cmd {
-                SceneCommand::LinearGlyphRun { id, glyphs, .. } => {
+                SceneCommand::GlyphRun { id, glyphs, .. } => {
                     Some((id.clone(), glyphs[0].resource_id.clone()))
                 }
                 _ => None,
@@ -187,10 +187,11 @@ fn presentation_density_preserves_gradient_queue_clip_and_gaiji_at_fractional_sc
     let pixels = draw(&dense);
     let pixel = |x: usize, y: usize| (y * 96 + x) * 4;
     let green = pixel(5, 17);
-    assert_eq!(&pixels[green..green + 4], &[0, 188, 0, 255]);
+    // Unified glyph runs use the scene's encoded-sRGB compositing mode.
+    assert_eq!(&pixels[green..green + 4], &[0, 128, 0, 255]);
     assert!((17..30).any(|y| (14..28).any(|x| {
         let i = pixel(x, y);
-        pixels[i] > 0 && pixels[i + 1] == 188 && pixels[i + 2] > 0
+        pixels[i] > 0 && pixels[i + 1] == 128 && pixels[i + 2] > 0
     })));
     assert!(
         pixels[pixel(0, 30)..]

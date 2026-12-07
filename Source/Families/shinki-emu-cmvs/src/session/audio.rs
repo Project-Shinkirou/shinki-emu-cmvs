@@ -1882,7 +1882,8 @@ pub(super) mod tests {
                 .iter()
                 .all(|sample| *sample == 1.0 / 4.0)
         );
-        assert_eq!(control.accepted_frames(), (CHUNK_FRAMES * 4) as u64);
+        // The fourth chunk is still held by the stepped output.
+        assert_eq!(control.accepted_frames(), (CHUNK_FRAMES * 3) as u64);
         assert_eq!(bridge.playing_channels().unwrap(), 1 << 5);
         control.finish(&mut bridge);
     }
