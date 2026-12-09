@@ -116,6 +116,8 @@ jobs:
           path: CoreKit
           lfs: true
           persist-credentials: false
+      - name: Install the current stable Rust toolchain
+        run: rustup update stable --no-self-update
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065b # v5.6.0
         with:
           python-version: '3.11'
