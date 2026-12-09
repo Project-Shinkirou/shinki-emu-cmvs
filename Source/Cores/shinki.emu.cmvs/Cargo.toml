@@ -10,5 +10,8 @@ publish = false
 name = "shinki_emu_cmvs"
 crate-type = ["cdylib"]
 
+[features]
+video-ffmpeg = ["shinki-emu-cmvs/video-ffmpeg"]
+
 [dependencies]
-shinki-emu-cmvs = { path = "../../Families/shinki-emu-cmvs", default-features = false, features = ["dynamic-plugin-export", "video-ffmpeg"] }
+shinki-emu-cmvs = { path = "../../Families/shinki-emu-cmvs", default-features = false, features = ["dynamic-plugin-export"] }

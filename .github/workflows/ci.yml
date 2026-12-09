@@ -85,7 +85,7 @@ jobs:
     env:
       TARGET: ${{ matrix.target }}
       MODE: ${{ matrix.mode }}
-      COREKIT_REV: af03e5a80606248c2118da3cfbbd6f109a3a18f7
+      COREKIT_REV: 417dbf14b7fd1929c33305ee2531734365f0304e
       CORE_REPO: https://github.com/${{ github.repository }}
       PLUGIN_ID: shinki.emu.cmvs
       PRODUCER: shinki-emu-cmvs
@@ -164,6 +164,13 @@ jobs:
           } >> "$GITHUB_ENV"
           cargo install cargo-ndk --version 4.1.2 --locked
       - run: rustup target add "$TARGET"
+      - name: Check the release dependency graph for FFmpeg
+        run: |
+          graph="$(cargo tree --locked -p "$LIBRARY_PACKAGE" --target "$TARGET" --edges normal,build --prefix none)"
+          if grep -Eq '^(ffmpeg-next|ffmpeg-sys-next|shinki-emu-ffmpeg) ' <<< "$graph"; then
+            echo 'The release dependency graph contains FFmpeg.' >&2
+            exit 1
+          fi
       - name: Build native CMVS
         env:
           ANDROID_ABI: ${{ matrix.android_abi }}
@@ -253,9 +260,9 @@ jobs:
     permissions:
       contents: write
       actions: read
-    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-publish.yml@af03e5a80606248c2118da3cfbbd6f109a3a18f7
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-publish.yml@417dbf14b7fd1929c33305ee2531734365f0304e
     with:
-      corekit-rev: af03e5a80606248c2118da3cfbbd6f109a3a18f7
+      corekit-rev: 417dbf14b7fd1929c33305ee2531734365f0304e
       plugin-id: shinki.emu.cmvs
       targets: ${{ needs.plan.outputs.targets }}
       artifact-pattern: standalone-shinki.emu.cmvs-*

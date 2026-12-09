@@ -11,7 +11,7 @@
 //! the player (`0x41B4C0`), so command 198 then returns -1.
 //!
 //! Video decode runs through the SDK `VideoDecoderWorker` (the Theora
-//! stream is a standard Ogg elementary stream). Without the FFmpeg
+//! stream is a standard Ogg elementary stream). Without a video
 //! provider the player still runs the audio clock and the frame counter,
 //! so the script lifecycle stays native-faithful; `has_video_stream()`
 //! reports the gap honestly.
@@ -26,7 +26,7 @@ const HEADER_SIZE: usize = 32;
 /// Channel sound slot the movie audio plays on (`this+592+4*2`).
 pub(super) const MOVIE_AUDIO_CHANNEL: u8 = 2;
 /// The native decode worker caches eight decoded frames.
-#[cfg(feature = "video-ffmpeg")]
+
 const FRAME_CACHE: usize = 8;
 
 /// One decoded presentation frame in tightly packed RGBA8.
@@ -50,14 +50,12 @@ pub(super) struct MoviePlayer {
     audio_rate: u32,
     audio_generation: u64,
     clock_frames_played: u64,
-    /// Incremental Theora decode worker; absent without the FFmpeg
-    /// provider (the audio clock and counter still run).
-    #[cfg(feature = "video-ffmpeg")]
+    /// Incremental Theora decoder driven by the separately stored audio clock.
     video: Option<shinki_emu_sdk::video::VideoDecoderWorker>,
     /// Bounded decoded-frame ring keyed by decode sequence; the native
     /// decode worker keeps an eight-frame cache, this mirrors it.
     frames: std::collections::VecDeque<(u64, std::sync::Arc<MovieFrame>)>,
-    #[cfg(feature = "video-ffmpeg")]
+
     video_eof: bool,
 }
 
@@ -119,23 +117,14 @@ impl MoviePlayer {
         let audio_rate = clip_data.sample_rate;
         let clip = audio::DecodedClip::from_kira(clip_data);
         let audio_generation = audio.play_movie(clip, native_gain)?;
-        #[cfg(feature = "video-ffmpeg")]
+
         let video = if video_bytes == 0 {
             None
         } else {
-            match shinki_emu_sdk::video::VideoDecoderWorker::open(
-                "ogg".into(),
-                bytes[ogg_end..video_end].into(),
-                {
-                    let mut limits = shinki_emu_sdk::video::FfmpegStreamLimits::default();
-                    // 1080p Theora frames routinely exceed the 100 ms
-                    // default tick; the movie paces itself on the audio
-                    // clock, so decode needs a wider budget and window.
-                    limits.max_tick_us = 2_000_000;
-                    limits.max_video_lead_us = 10_000_000;
-                    limits.max_video_lag_us = 10_000_000;
-                    limits
-                },
+            match shinki_emu_sdk::video::VideoDecoderWorker::open_preferred_bytes(
+                &bytes[ogg_end..video_end],
+                None,
+                shinki_emu_sdk::video::VideoLimits::default(),
                 None,
             ) {
                 Ok(worker) => Some(worker),
@@ -157,10 +146,10 @@ impl MoviePlayer {
             audio_rate,
             audio_generation,
             clock_frames_played: 0,
-            #[cfg(feature = "video-ffmpeg")]
+
             video,
             frames: std::collections::VecDeque::new(),
-            #[cfg(feature = "video-ffmpeg")]
+
             video_eof: false,
         })
     }
@@ -184,7 +173,7 @@ impl MoviePlayer {
     pub(super) fn pump(&mut self, target_frame: u32) -> Option<(u64, std::sync::Arc<MovieFrame>)> {
         let target = u64::from(*self.frame_indices.get(target_frame as usize)?);
         self.retire_due_frames(target);
-        #[cfg(feature = "video-ffmpeg")]
+
         {
             let mut keep_worker = true;
             if let Some(worker) = self.video.as_mut() {
@@ -228,7 +217,7 @@ impl MoviePlayer {
             }
         }
         self.retire_due_frames(target);
-        #[cfg(feature = "video-ffmpeg")]
+
         if !self.video_eof {
             if let Some(worker) = self.video.as_mut() {
                 let available = FRAME_CACHE - self.frames.len();
@@ -257,20 +246,12 @@ impl MoviePlayer {
 
     /// True when the Theora stream is retained for a video decoder.
     pub(super) fn has_video_stream(&self) -> bool {
-        #[cfg(feature = "video-ffmpeg")]
-        {
-            self.video.is_some()
-        }
-        #[cfg(not(feature = "video-ffmpeg"))]
-        {
-            false
-        }
+        self.video.is_some()
     }
 
     /// Stops the slot-2 audio and releases the player
     /// (`MoviePlayer_close 0x412670`).
     pub(super) fn close(&mut self, audio: &mut audio::AudioBridge) -> SessionResult<()> {
-        #[cfg(feature = "video-ffmpeg")]
         let video = self
             .video
             .take()
@@ -282,14 +263,14 @@ impl MoviePlayer {
         } else {
             audio.stop_channel(MOVIE_AUDIO_CHANNEL)
         };
-        #[cfg(feature = "video-ffmpeg")]
+
         video?;
         audio
     }
 }
 
 /// Converts tightly packed BGRA8 into RGBA8.
-#[cfg(feature = "video-ffmpeg")]
+
 fn bgra_to_rgba(bgra8: &[u8]) -> Vec<u8> {
     let mut rgba = vec![0_u8; bgra8.len()];
     for (dst, src) in rgba
@@ -320,10 +301,10 @@ mod tests {
             audio_rate: 48_000,
             audio_generation: 0,
             clock_frames_played: 0,
-            #[cfg(feature = "video-ffmpeg")]
+
             video: None,
             frames: std::collections::VecDeque::new(),
-            #[cfg(feature = "video-ffmpeg")]
+
             video_eof: false,
         }
     }

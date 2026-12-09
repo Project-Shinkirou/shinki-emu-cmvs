@@ -16,7 +16,7 @@ video-ffmpeg = ["shinki-emu-sdk/video-ffmpeg"]
 [dependencies]
 shinki-emu-abi = { workspace = true, features = ["diagnostic-bridge"] }
 roukaku-byte-source = { workspace = true }
-shinki-emu-sdk = { workspace = true, features = ["archive", "cache", "image", "audio", "text", "runtime", "gpu-render"] }
+shinki-emu-sdk = { workspace = true, features = ["archive", "cache", "image", "audio", "text", "runtime", "gpu-render", "video"] }
 roukaku-text = { workspace = true }
 fontdb.workspace = true
 configparser = "=3.3.0"
