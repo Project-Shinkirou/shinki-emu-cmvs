@@ -12,7 +12,7 @@ ShinkiEMU 的 CMVS 核心。独立入口 crate 导出 `shinki_emu_query`，静�
 - 文字：12 个原生文字槽，包含禁则、ruby、描边、渐变和自定义字形。所有平台用同一个纯 Rust 字形光栅器按原引擎 `GetGlyphOutlineA(GGO_GRAY4_BITMAP)` 的规则生成字形：字体自带 TrueType 指令在像素字号上对齐网格，4×4 子像素采样得到 17 级覆盖率；墨迹外框、等宽 DBCS 双倍字宽和 600 字重的合成加粗按 GDI 规则处理，字宽与 GDI 一致。灰度位图与 GDI 并不逐像素相同：以 MS Gothic 12–48 px 全部 7494 个 CP932 字符对比，着墨像素平均相差 0.05–0.43 级，外框位置和尺寸一致的字形占 64–88%。字体从系统字体（Android 另扫 `/system/fonts`）按族名匹配；未安装时与 GDI 字体映射一样替换，替换为核心内置的 Noto Sans JP（OFL）。
   显示时按实际渲染倍率和像素相位重采样字体轮廓，沿用原生字格位置、裁剪和字宽。外字仍使用原来的位图，VM 可读的字格和图集像素也保持原样。文字在最终场景中按覆盖率做线性光混合，其他绘制命令保留原有混合方式。
 - 音频：交替 BGM、交叉淡化、淡出、语音和音效，支持 MV2、MP3、PCM WAV 解码和变速。MP3 用 symphonia 解码，并复现原引擎经 ACM MPEG Layer-3 编解码器的可见行为：`acmStreamSize` 长度、8192 字节输入缓冲、每次最多 32 KiB 输出、帧需看到下一帧头才解码，以及不发送 END 时末尾缓冲帧不输出。混音输出为 48 kHz 立体声。OpenHarmony 的动态核心直接打开 SDK 的 OHAudio renderer，使用设备呈现时钟，等待尾音播完；其他平台经 SDK 的 CPAL 后端。设备不可用、运行中失效或播放停滞时，上报音频错误，不触发宿主取消，也不切到静音输出。
-- 视频：CMV 与 MGV 播放；启用 `video-ffmpeg` 特性后解码视频。MGV 按该段影片已经呈现的音频帧推进，不计入队列等待、欠载填零或上一段影片的音频。
+- 视频：CMV 与 MGV 播放；启用 `video` 特性后通过 SDK 解码视频。MGV 按该段影片已经呈现的音频帧推进，不计入队列等待、欠载填零或上一段影片的音频。
 - 存档：原生 cmd693/694 存读档、系统存档、存档目录和缩略信息；损坏的候选存档不会覆盖当前状态。
 - 输入与窗口：确认键（Enter、Space、小键盘 Enter、主指针按钮）的按下和释放锁存，以及 skip/auto 模式；窗口标题和 ICO 图标经 window service 设置。
 - 设置：按原生 `CONFIG_PUT/REG` 读取 INI（CP932 或 UTF-16LE）；原引擎写在 `HKCU\Software\<REG>`（32 位视图）的值改存游戏目录 `.shinki/cmvs/registry.json`，键名、值名与 DWORD/字符串类型保持原样，键不存在时回落到 INI，与原引擎一致。核心不写回。
@@ -30,7 +30,7 @@ cargo build --locked --release -p shinki-emu-core-shinki-emu-cmvs
 
 核心不依赖 Win32。各平台共用同一套文字、MP3 和设置实现，存档仍在原引擎的 `game/save/` 位置和格式。
 
-独立核心支持 Windows x64、Linux x64、macOS x64/arm64 和 Android x64/arm64。iOS 宿主用 `cmvs_query` 集成，保持 `video-ffmpeg` 启用。
+独立核心支持 Windows x64、Linux x64、macOS x64/arm64 和 Android x64/arm64。iOS 宿主用 `cmvs_query` 集成，保持 `video` 启用。
 
 OpenHarmony 宿主用 DevEco native SDK 构建同一入口和 FFmpeg 特性。核心内置 OFL 授权的 Noto Sans JP，系统字体缺失时仍可渲染文字。
 

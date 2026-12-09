@@ -39,10 +39,8 @@ tracing = "0.1.44"
 wgpu = { version = "30.0.1", features = ["static-dxc"] }
 
 [patch.crates-io]
-ffmpeg-sys-next = { git = "https://github.com/Project-Shinkirou/rust-ffmpeg-sys", rev = "4d990f745d3605142240cb897063af12e20f7c2d" }
 kira = { git = "https://github.com/Project-Shinkirou/kira.git", rev = "d3b2c85160361adcd7c899bfd91c09b31cf7979c" }
 
 # Unify the pinned FFmpeg fork's legacy dependency source with CoreKit.
 [patch."https://github.com/Project-Shinkirou/ShinkiEMU"]
 shinki-emu-build = { path = "../CoreKit/Source/Tools/shinki-emu-build" }
-shinki-emu-ffmpeg = { path = "../CoreKit/Source/Native/shinki-emu-ffmpeg" }

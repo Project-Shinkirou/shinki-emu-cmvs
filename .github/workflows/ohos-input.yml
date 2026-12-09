@@ -26,9 +26,9 @@ permissions:
 
 jobs:
   prepare:
-    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/first-party-ohos.yml@4934ffee76346a77e9189085d1f169bb9b798666
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/first-party-ohos.yml@96d83eaac1f32e40b5dedc2ffb10351af12046b0
     with:
-      corekit-rev: 4934ffee76346a77e9189085d1f169bb9b798666
+      corekit-rev: 96d83eaac1f32e40b5dedc2ffb10351af12046b0
       kind: cmvs
       version: ${{ inputs.version }}
       upload: ${{ inputs.upload }}
