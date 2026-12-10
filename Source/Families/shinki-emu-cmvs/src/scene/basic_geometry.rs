@@ -370,3 +370,35 @@ fn mesh(
         blend,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires a hardware GPU"]
+    fn gpu_opaque_flat_mesh_replaces_background_despite_source_alpha() {
+        let mut scene = CmvsScene::new(crate::scene::tests::gpu_instance()).unwrap();
+        let commands = vec![
+            SceneCommand::rect("background", 0, 0, 16, 16, [0, 0, 255, 255]),
+            SceneCommand::UploadTexture {
+                resource_id: "translucent-red".into(),
+                frame: TextureFrame::from_vec(1, 1, vec![255, 0, 0, 64]).unwrap(),
+            },
+            mesh(
+                "rotated-opaque-quad".into(),
+                [[0.0, 8.0], [8.0, 0.0], [8.0, 16.0], [16.0, 8.0]],
+                [[0.5, 0.5]; 4],
+                [255; 4],
+                MeshMaterial2D::ColorTexture,
+                Some("translucent-red".into()),
+                1.0,
+                BlendMode::Opaque,
+            ),
+        ];
+        let frame = scene.draw(16, 16, commands).unwrap();
+        let center = (8 * 16 + 8) * 4;
+        assert_eq!(&frame.rgba8[center..center + 3], &[255, 0, 0]);
+        assert_eq!(&frame.rgba8[..3], &[0, 0, 255]);
+    }
+}
