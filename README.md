@@ -60,4 +60,8 @@ cargo build --locked --release --lib -p shinki-emu-core-shinki-emu-cmvs \
 
 Use that JSON log with the same CoreKit resolver, staging tool, and verifier as CI, passing `--target aarch64-unknown-linux-ohos --mode signed-input`. The OpenHarmony host composes the library as `libshinki_emu_core_cmvs.so`. The iOS and OpenHarmony inputs are for host composition; the host handles bundle signing.
 
-This repository contains no games. The Noto Sans JP fallback and the synthetic MP3 regression fixture retain their [provenance](ORIGINS.md). Source code is available under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE); see [third-party notices](THIRD_PARTY_NOTICES.md).
+This repository contains no games. The Noto Sans JP fallback and the synthetic MP3 regression fixture retain their [provenance](ORIGINS.md). See [third-party notices](THIRD_PARTY_NOTICES.md).
+
+## Licensing
+
+This core as a whole is [GPL-3.0-only](LICENSE-GPL-3.0). Earlier grants remain valid for the code they cover. Retain the original [MIT](LICENSE-MIT) and [Apache](LICENSE-APACHE) notices. Third-party code and assets keep their own licenses.

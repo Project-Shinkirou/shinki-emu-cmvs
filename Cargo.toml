@@ -7,7 +7,7 @@ members = [
 
 [workspace.package]
 edition = "2024"
-license = "MIT OR Apache-2.0"
+license = "GPL-3.0-only"
 rust-version = "1.99"
 version = "0.1.0"
 
@@ -39,7 +39,6 @@ tracing = "0.1.44"
 wgpu = { version = "30.0.1", features = ["static-dxc"] }
 
 [patch.crates-io]
-kira = { git = "https://github.com/Project-Shinkirou/kira.git", rev = "d3b2c85160361adcd7c899bfd91c09b31cf7979c" }
 
 # Unify the pinned FFmpeg fork's legacy dependency source with CoreKit.
 [patch."https://github.com/Project-Shinkirou/ShinkiEMU"]
