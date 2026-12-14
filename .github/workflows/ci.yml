@@ -1,9 +1,10 @@
 name: CMVS core CI
 on:
   push:
-    branches: [main, 'release/**']
-    tags: ['**']
+    tags: ['[0-9]+.[0-9]+.[0-9]+*']
   pull_request:
+    branches: [main]
+    paths-ignore: ['docs/**', '**/*.md', '**/*.rst']
   workflow_dispatch:
     inputs:
       version:
@@ -18,6 +19,10 @@ on:
         description: Upload CI artifacts from a public repo after license review
         default: false
         type: boolean
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -71,6 +76,9 @@ jobs:
             ]
         run: |
           rows=$(jq -c --arg release "$RELEASE_VERSION" --arg standalone "$STANDALONE_ONLY" 'map(select(($release == "" and $standalone != "true") or .mode == "standalone" or ($release != "" and .target == "aarch64-apple-ios")))' <<< "$ROWS")
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            rows=$(jq -c 'map(select(.target == "x86_64-unknown-linux-gnu"))' <<< "$rows")
+          fi
           matrix=$(jq -c '{include: .}' <<< "$rows")
           targets=$(jq -c 'map(.target) + ["aarch64-unknown-linux-ohos"]' <<< "$rows")
           printf 'matrix=%s\ntargets=%s\n' "$matrix" "$targets" >> "$GITHUB_OUTPUT"
@@ -78,6 +86,7 @@ jobs:
   core:
     needs: plan
     strategy:
+      max-parallel: 2
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
