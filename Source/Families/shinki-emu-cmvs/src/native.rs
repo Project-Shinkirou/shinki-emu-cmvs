@@ -51,14 +51,11 @@ fn boundary(error: *mut abi::Error, run: impl FnOnce() -> Result<(), Failure>) -
 static INITIALIZED: AtomicBool = AtomicBool::new(false);
 static API: abi::CoreApi = abi::CoreApi {
     header: abi::Header::of::<abi::CoreApi>(),
-    initialize: Some(initialize),
+    layout: abi::CORE_LAYOUT,
     describe: Some(describe),
-    probe: Some(probe),
     open: Some(open),
     input: Some(input),
-    control: Some(control),
     state: Some(state),
-    frame: Some(frame),
     cancel: Some(cancel),
     close: Some(close),
     extension: Some(extension),
@@ -515,6 +512,32 @@ unsafe extern "C" fn extension(
         Ok(name) => name,
         Err(status) => return status,
     };
+    static STANDARD: abi::StandardExtensions =
+        abi::standard_extensions!(Some(initialize), Some(probe), Some(control), Some(frame));
+    if let Some(table) = STANDARD.resolve(name, version) {
+        unsafe { output.write(table) };
+        return abi::OK;
+    }
+    if name == abi::SESSION_PAUSE_EXTENSION && version == abi::SESSION_PAUSE_VERSION {
+        unsafe extern "C" fn set_paused(
+            session: abi::Session,
+            paused: u32,
+            error: *mut abi::Error,
+        ) -> abi::Status {
+            let command = match paused {
+                0 => abi::CONTROL_RESUME,
+                1 => abi::CONTROL_PAUSE,
+                _ => return abi::INVALID_ARGUMENT,
+            };
+            unsafe { control(session, command, error) }
+        }
+        static PAUSE: abi::SessionPauseV1 = abi::SessionPauseV1 {
+            header: abi::SessionPauseV1::HEADER,
+            set_paused: Some(set_paused),
+        };
+        unsafe { output.write(std::ptr::from_ref(&PAUSE).cast()) };
+        return abi::OK;
+    }
     #[cfg(all(target_os = "android", feature = "dynamic-plugin-export"))]
     if name == abi::ANDROID_CONTEXT_EXTENSION && version == abi::ANDROID_CONTEXT_VERSION {
         unsafe { output.write((&raw const ANDROID_CONTEXT).cast()) };
@@ -542,4 +565,29 @@ unsafe extern "C" fn bind_android_context(
     boundary(error, || unsafe {
         shinki_emu_sdk::android_audio::bind_context(java_vm, application)
     })
+}
+
+#[test]
+fn negotiated_v4_tables_are_versioned() {
+    API.validate().unwrap();
+    macro_rules! check {
+        ($name:ident, $ty:ident, $field:ident) => {{
+            let table = unsafe { API.table::<abi::$ty>(abi::$name, abi::$ty::HEADER) }
+                .unwrap()
+                .unwrap();
+            assert!(table.$field.is_some());
+            let mut wrong = abi::$ty::HEADER;
+            wrong.version += 1;
+            assert!(
+                unsafe { API.table::<abi::$ty>(abi::$name, wrong) }
+                    .unwrap()
+                    .is_none()
+            );
+        }};
+    }
+    check!(DIAGNOSTICS_EXTENSION, DiagnosticsSinkV1, initialize);
+    check!(PROBE_EXTENSION, ProbeV1, probe);
+    check!(SESSION_CONTROL_EXTENSION, SessionControlV1, control);
+    check!(CPU_FRAME_EXTENSION, CpuFrameV1, frame);
+    check!(SESSION_PAUSE_EXTENSION, SessionPauseV1, set_paused);
 }

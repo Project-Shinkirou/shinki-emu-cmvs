@@ -234,15 +234,24 @@ fn dynamic_initialize_installs_module_bridge_and_rejects_sink_replacement() {
         abi::OK
     );
     let api = unsafe { &*api };
+    api.validate().unwrap();
+    let sink = unsafe {
+        api.table::<abi::DiagnosticsSinkV1>(
+            abi::DIAGNOSTICS_EXTENSION,
+            abi::DiagnosticsSinkV1::HEADER,
+        )
+    }
+    .unwrap()
+    .unwrap();
     let mut error = abi::Error::default();
     assert_eq!(
-        unsafe { api.initialize.unwrap()(&diagnostics, &mut error) },
+        unsafe { sink.initialize.unwrap()(&diagnostics, &mut error) },
         abi::OK
     );
     tracing::error!(event = "cmvs.dynamic.diagnostic_roundtrip");
     assert!(RECORDS.load(Ordering::Relaxed) > 0);
     assert_eq!(
-        unsafe { api.initialize.unwrap()(&diagnostics, &mut error) },
+        unsafe { sink.initialize.unwrap()(&diagnostics, &mut error) },
         abi::OK
     );
     let conflicting = abi::Diagnostics {
@@ -250,7 +259,7 @@ fn dynamic_initialize_installs_module_bridge_and_rejects_sink_replacement() {
         ..diagnostics
     };
     assert_eq!(
-        unsafe { api.initialize.unwrap()(&conflicting, &mut error) },
+        unsafe { sink.initialize.unwrap()(&conflicting, &mut error) },
         abi::INVALID_STATE
     );
     reject_invalid_diagnostics(diagnostics);
