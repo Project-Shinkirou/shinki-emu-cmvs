@@ -22,6 +22,9 @@ if os.name == "nt":
         launcher = shutil.which(tool + ".exe")
         if launcher and variable + "_" + arch not in os.environ:
             os.environ.setdefault(variable + "_" + arch.replace("-", "_"), launcher)
+    # rustc also links the family cdylib before the core staticlib.
+    if linker := shutil.which("emcc.exe"):
+        os.environ.setdefault("CARGO_TARGET_WASM32_UNKNOWN_EMSCRIPTEN_LINKER", linker)
 if "--link-only" not in sys.argv:
     subprocess.run(["cargo", "rustc", "--locked", "--target", arch,
         "-p", "shinki-emu-core-shinki-emu-cmvs", "--lib","--crate-type","staticlib",
