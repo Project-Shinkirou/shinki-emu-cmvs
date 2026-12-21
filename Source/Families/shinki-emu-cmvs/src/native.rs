@@ -502,6 +502,14 @@ unsafe extern "C" fn close(session: abi::Session, error: *mut abi::Error) -> abi
 unsafe extern "C" fn extension(
     name: abi::Bytes,
     version: u32,
+    output: *mut *const std::ffi::c_void,
+) -> abi::Status {
+    unsafe { abi::extensions_v1(resolve_v1, name, version, output) }
+}
+
+unsafe extern "C" fn resolve_v1(
+    name: abi::Bytes,
+    version: u32,
     output: *mut *const c_void,
 ) -> abi::Status {
     if output.is_null() {
