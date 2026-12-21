@@ -3458,6 +3458,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "shinki-emu-input"
+version = "0.1.0"
+dependencies = [
+ "shinki-emu-abi",
+]
+
+[[package]]
 name = "shinki-emu-sdk"
 version = "0.1.0"
 dependencies = [
@@ -3483,6 +3490,7 @@ dependencies = [
  "serde",
  "serde_json",
  "shinki-emu-abi",
+ "shinki-emu-input",
  "symphonia",
  "tempfile",
  "thiserror 2.0.21",

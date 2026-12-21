@@ -11,7 +11,7 @@ struct Schema {
 // All pointers refer to immutable module-lifetime allocations built once.
 unsafe impl Send for Schema {}
 unsafe impl Sync for Schema {}
-const CAPABILITIES: u64 = abi::CAP_CPU_SURFACE;
+const CAPABILITIES: abi::BehaviorQuery = abi::behaviors!(abi::CAP_CPU_SURFACE => 1);
 static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
     let source = crate::family::cmvs_descriptor().configuration;
     let mut all_choices = Vec::new();
@@ -67,7 +67,7 @@ static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
             version: bytes(
                 option_env!("SHINKI_EMU_PRODUCT_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")),
             ),
-            capabilities: CAPABILITIES,
+            behavior: Some(CAPABILITIES),
             formats: formats.as_ptr(),
             format_count: formats.len(),
             configuration: fields.as_ptr(),

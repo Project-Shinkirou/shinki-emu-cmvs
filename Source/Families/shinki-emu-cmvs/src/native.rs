@@ -499,7 +499,11 @@ unsafe extern "C" fn close(session: abi::Session, error: *mut abi::Error) -> abi
         Ok(())
     })
 }
-unsafe extern "C" fn extension(
+unsafe extern "C" fn extension(name: abi::Bytes, version: u32, out: *mut *const c_void) -> abi::Status {
+    unsafe { abi::extensions_v1(resolve_v1, name, version, out) }
+}
+
+unsafe extern "C" fn resolve_v1(
     name: abi::Bytes,
     version: u32,
     output: *mut *const c_void,

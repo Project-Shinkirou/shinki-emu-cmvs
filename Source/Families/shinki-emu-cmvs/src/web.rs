@@ -84,7 +84,7 @@ unsafe extern "C" fn describe(out: *mut abi::Descriptor, _: *mut abi::Error) -> 
         family_id: abi::Bytes::from_static(b"cmvs"),
         plugin_id: abi::Bytes::from_static(b"shinki.emu.cmvs"),
         version: abi::Bytes::from_static(env!("CARGO_PKG_VERSION").as_bytes()),
-        capabilities: abi::CAP_CPU_SURFACE,
+        behavior: Some(shinki_emu_abi::behaviors!(abi::CAP_CPU_SURFACE => 1)),
         formats: FORMATS.as_ptr(),
         format_count: 1,
         configuration: ptr::null(),
@@ -410,7 +410,11 @@ unsafe extern "C" fn close(raw: abi::Session, error: *mut abi::Error) -> abi::St
         Ok(())
     })
 }
-unsafe extern "C" fn extension(
+unsafe extern "C" fn extension(name: abi::Bytes, version: u32, out: *mut *const c_void) -> abi::Status {
+    unsafe { abi::extensions_v1(resolve_v1, name, version, out) }
+}
+
+unsafe extern "C" fn resolve_v1(
     name: abi::Bytes,
     version: u32,
     out: *mut *const c_void,
