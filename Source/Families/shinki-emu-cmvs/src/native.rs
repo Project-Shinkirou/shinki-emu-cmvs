@@ -586,11 +586,14 @@ fn negotiated_v4_tables_are_versioned() {
             assert!(table.$field.is_some());
             let mut wrong = abi::$ty::HEADER;
             wrong.version += 1;
-            assert!(
-                unsafe { API.table::<abi::$ty>(abi::$name, wrong) }
-                    .unwrap()
-                    .is_none()
-            );
+            assert!(matches!(
+                unsafe { API.table::<abi::$ty>(abi::$name, wrong) },
+                Err(abi::INCOMPATIBLE)
+            ));
+            assert!(matches!(
+                unsafe { API.table::<abi::$ty>(b"shinki.test.missing", abi::$ty::HEADER) },
+                Ok(None)
+            ));
         }};
     }
     check!(DIAGNOSTICS_EXTENSION, DiagnosticsSinkV1, initialize);
