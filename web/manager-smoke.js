@@ -5,7 +5,7 @@ async ([encoded, modes]) => {
   console.log(JSON.stringify(await latest({url:local})))
   await window.shinki('refresh')
   await window.shinki('install', JSON.stringify([plugin, local]))
-  const core = new Map(await state('cores-v4-layout2')).get(plugin)
+  const core = new Map(await state('cores-v4-layout2-portable-v1')).get(plugin)
   if (!core || core.source !== local) throw Error('Local ZIP installation failed '+document.body.innerText.slice(-600))
   const results = [['installed', core.entry.sha256]]
   console.log('installed ' + core.entry.sha256)

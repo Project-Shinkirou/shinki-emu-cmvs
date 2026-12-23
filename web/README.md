@@ -1,9 +1,9 @@
-# CMVS browser integration candidate
+# CMVS browser integration
 
 This build targets the Manager Worker with ABI v4 layout 2, FileTreeV1, AudioOutputV1 and optional FileCommitV1.
 It requires a 48 kHz audio port with consumption feedback (Manager commit
-`1fd17f01b4a8178951748539a0d6677017a47f16`). Manager 0.6.3 lacks that clock.
-The candidate descriptor is for local testing only. Release packaging and publication remain separate.
+`7af2ec8b041349b5e312a787e1b9104527b15956`). Manager 0.6.3 lacks that clock.
+Register only under the reviewed browser-portable-v1 catalog variant. Manager 0.7.0 checks the 48 kHz AudioWorklet and file commit host. Shared memory is unnecessary.
 
 ## Execution
 
@@ -38,9 +38,9 @@ whole-game compatibility and native-to-browser slot interchange remain unverifie
 Use sibling CoreKit at `c727bf162d479431254d859184dfad5d27778a6a`, the pinned
 RoukakuEngine dependency, Rust wasm32-unknown-emscripten, an activated Emscripten SDK,
 FFmpeg with libtheora and libvorbis, Python Playwright and Chrome. Copy the Manager
-candidate static root into a private sibling directory named preview-commit. The script
+candidate static root into a private sibling directory named preview011. The script
 writes its test catalog and ZIP there. Supply paths to the Manager source checkout
-and the metadata tools checkout (tested with `98864179ea0c227ad110d95606055facc3988dc5`).
+and the metadata tools checkout (tested with `a8f118debffe272e239f2785c758463a67298aeb`).
 From the CMVS root in PowerShell run
 
 ```powershell

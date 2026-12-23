@@ -2,7 +2,7 @@
   "plugin_id": "shinki.emu.cmvs",
   "family_id": "cmvs",
   "display_name": "Shinki CMVS",
-  "version": "0.1.1-web.1",
+  "version": "0.1.1",
   "prebuilt": "out",
   "license": "GPL-3.0-only",
   "licenses": [
@@ -16,5 +16,12 @@
     "save/"
   ],
   "abi_layout": "53484b4900040002",
-  "target": "wasm32-unknown-emscripten"
+  "target": "wasm32-unknown-emscripten",
+  "requiresSharedMemory": false,
+  "hostProfile": "browser-portable-v1",
+  "requiredServices": {
+    "shinki.emu.file_tree": 1,
+    "shinki.emu.audio_output": 1,
+    "shinki.emu.file_commit": 1
+  }
 }

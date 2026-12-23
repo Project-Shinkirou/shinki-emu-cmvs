@@ -80,7 +80,7 @@ jobs:
             rows=$(jq -c 'map(select(.target == "x86_64-unknown-linux-gnu"))' <<< "$rows")
           fi
           matrix=$(jq -c '{include: .}' <<< "$rows")
-          targets=$(jq -c 'map(.target) + ["aarch64-unknown-linux-ohos"]' <<< "$rows")
+          targets=$(jq -c 'map(.target) + ["aarch64-unknown-linux-ohos","wasm32-unknown-emscripten"]' <<< "$rows")
           printf 'matrix=%s\ntargets=%s\n' "$matrix" "$targets" >> "$GITHUB_OUTPUT"
 
   core:
@@ -265,8 +265,68 @@ jobs:
     with:
       version: ${{ needs.plan.outputs.version }}
 
+  web:
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
+      CARGO_BUILD_JOBS: '2'
+      EMCC_CORES: '2'
+      SHINKI_EMU_PRODUCT_VERSION: ${{ needs.plan.outputs.version }}
+      SHINKI_EMU_PRODUCT_SOURCE_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: core
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: Project-Shinkirou/ShinkiEMU-CoreKit
+          ref: c727bf162d479431254d859184dfad5d27778a6a
+          path: CoreKit
+          lfs: true
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: Project-Shinkirou/ShinkiEMU
+          ref: 7af2ec8b041349b5e312a787e1b9104527b15956
+          path: Manager
+          sparse-checkout: Platforms/Web
+          persist-credentials: false
+      - name: Build the cooperative Emscripten core and stage the release ZIP
+        shell: bash
+        run: |
+          set -eo pipefail
+          test "$(git -C core rev-parse HEAD)" = "$GITHUB_SHA"
+          rustup update stable --no-self-update
+          rustup target add wasm32-unknown-emscripten
+          git init -q emsdk
+          git -C emsdk fetch --depth=1 https://github.com/emscripten-core/emsdk.git 9981799f744be74ac67b1c1813ff172f63be0630
+          git -C emsdk checkout -q --detach FETCH_HEAD
+          emsdk/emsdk install 6.0.6
+          emsdk/emsdk activate 6.0.6
+          source emsdk/emsdk_env.sh
+          export EM_CACHE="$RUNNER_TEMP/cmvs-emcache"
+          python3 core/web/build.py
+          mkdir runner
+          PYTHONPATH=Manager/Platforms/Web python3 -B -c 'from pathlib import Path as P; from web import package_core; package_core(P("core").resolve(), P("core/web/web.json"), P("core/web/out"), P("runner"), "http://localhost")'
+          python3 -B CoreKit/tools/core-ci/stage_web.py \
+            --source core --repo "https://github.com/$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" \
+            --plugin shinki.emu.cmvs --version "$GITHUB_REF_NAME" --target wasm32-unknown-emscripten \
+            --bundle runner/v2/shinki.emu.cmvs-web.zip --output staged-web
+      - uses: actions/upload-artifact@v7
+        with:
+          name: standalone-shinki.emu.cmvs-wasm32-unknown-emscripten
+          path: staged-web/
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
   publish:
-    needs: [plan, core, ohos]
+    needs: [plan, core, ohos, web]
     if: github.repository_owner == 'Project-Shinkirou' && needs.plan.outputs.version != ''
     permissions:
       contents: write

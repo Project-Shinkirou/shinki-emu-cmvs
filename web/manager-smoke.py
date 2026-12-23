@@ -7,13 +7,13 @@ from playwright.sync_api import sync_playwright
 
 repo = Path(__file__).resolve().parents[1]
 root = repo.parent
-preview = root / "preview-commit"
+preview = root / "preview011"
 fixtures = root / "fixtures"
 manager = Path(sys.argv[1]).resolve()
 metadata = Path(sys.argv[2]).resolve()
 sys.path[:0] = [str(manager / "Platforms/Web"), str(metadata / ".github/scripts")]
 import web
-from catalog_v3 import snapshot
+from catalog_v3 import WEB_PROFILES, snapshot
 
 
 def run(*args):
@@ -89,7 +89,7 @@ def sha(b):
 
 
 media()
-assert revision(manager) == "1fd17f01b4a8178951748539a0d6677017a47f16"
+assert revision(manager) == "7af2ec8b041349b5e312a787e1b9104527b15956"
 assert revision(root / "CoreKit") == "c727bf162d479431254d859184dfad5d27778a6a"
 
 
@@ -119,6 +119,8 @@ with http.server.ThreadingHTTPServer(
     asset = assets / (entry["sha256"] + ".zip")
     asset.write_bytes(package.read_bytes())
     entry["url"] = origin + "/" + asset.relative_to(preview).as_posix()
+    # Private loopback catalog only. The published digest needs independent review.
+    WEB_PROFILES[(entry["plugin_id"],entry["version"],entry["sha256"])] = "browser-portable-v1"
     data, index = snapshot([entry], revision(repo))
     (directory / "cores.json").write_bytes(data)
     (directory / "index.json").write_bytes(index)

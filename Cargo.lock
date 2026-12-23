@@ -3417,7 +3417,7 @@ dependencies = [
 
 [[package]]
 name = "shinki-emu-cmvs"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "configparser",
@@ -3454,7 +3454,7 @@ dependencies = [
 
 [[package]]
 name = "shinki-emu-core-shinki-emu-cmvs"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "shinki-emu-cmvs",
 ]
