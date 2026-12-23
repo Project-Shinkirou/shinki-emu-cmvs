@@ -265,13 +265,7 @@ impl MoviePlayer {
     }
 
     fn retire_due_frames(&mut self, target: u64) {
-        while self
-            .frames
-            .get(1)
-            .is_some_and(|(sequence, _)| *sequence <= target)
-        {
-            self.frames.pop_front();
-        }
+        roukaku_legacy_media::timing::hold_due(&mut self.frames, target);
     }
 
     /// True when the Theora stream is retained for a video decoder.
@@ -299,24 +293,8 @@ impl MoviePlayer {
     }
 }
 
-/// Converts tightly packed BGRA8 into RGBA8.
-
 #[cfg(not(target_arch = "wasm32"))]
-fn bgra_to_rgba(bgra8: &[u8]) -> Vec<u8> {
-    let mut rgba = vec![0_u8; bgra8.len()];
-    for (dst, src) in rgba
-        .as_chunks_mut::<4>()
-        .0
-        .iter_mut()
-        .zip(bgra8.as_chunks::<4>().0)
-    {
-        dst[0] = src[2];
-        dst[1] = src[1];
-        dst[2] = src[0];
-        dst[3] = src[3];
-    }
-    rgba
-}
+use roukaku_legacy_media::frames::rgba_from_bgra as bgra_to_rgba;
 
 #[cfg(test)]
 mod tests {

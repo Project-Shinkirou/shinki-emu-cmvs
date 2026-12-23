@@ -52,74 +52,22 @@ pub(super) fn apply(frame: &mut TextureFrame, parameters: [u32; 3]) -> Result<()
     }
     let factors = [(color >> 16) as u8, (color >> 8) as u8, color as u8];
     let pixels = frame.rgba8.make_mut_for_update();
-    if matches!(mode, 1 | 2 | 17) {
-        for pixel in pixels.as_chunks_mut::<4>().0 {
-            if mode == 2 {
-                multiply(pixel, factors);
-            } else {
-                let gray = if mode == 1 {
-                    (u32::from(pixel[0]) + u32::from(pixel[1]) + u32::from(pixel[2])) / 3 + 1
-                } else {
-                    (76 * u32::from(pixel[0])
-                        + 150 * u32::from(pixel[1])
-                        + 29 * u32::from(pixel[2]))
-                        >> 8
-                };
-                for channel in 0..3 {
-                    pixel[channel] = ((gray * u32::from(factors[channel])) >> 8) as u8;
-                }
-            }
-        }
-        return Ok(());
-    }
-    let radius = (kernel & 0xffff).max(1) as i32;
-    let step = (kernel >> 16).max(1) as usize;
-    let weighted = matches!(mode, 256 | 258);
-    let tinted = matches!(mode, 258 | 514);
-    let width = frame.width as usize;
-    let mut output = vec![0; width * 4];
-    for row in pixels.chunks_exact_mut(width * 4) {
-        for x in 0..width {
-            let mut sums = [0_u32; 4];
-            let mut weight_sum = 0_u32;
-            for offset in (-radius..=radius).step_by(step) {
-                let source = x as i32 + offset;
-                if source < 0 || source >= width as i32 {
-                    continue;
-                }
-                let weight = if weighted {
-                    (radius - offset.abs() + 1) as u32
-                } else {
-                    1
-                };
-                weight_sum = weight_sum.wrapping_add(weight);
-                for channel in 0..4 {
-                    sums[channel] = sums[channel].wrapping_add(
-                        weight.wrapping_mul(u32::from(row[source as usize * 4 + channel])),
-                    );
-                }
-            }
-            if weight_sum == 0 {
-                return Err(error("SHINKI_EMU_CMVS_IMAGE_FILTER_KERNEL"));
-            }
-            let pixel = &mut output[x * 4..x * 4 + 4];
-            for channel in 0..4 {
-                pixel[channel] = (sums[channel] / weight_sum) as u8;
-            }
-            if tinted {
-                multiply(pixel, factors);
-            }
-        }
-        row.copy_from_slice(&output);
+    use roukaku_legacy_media::raster_ops::{Tone, filter_rows, tint};
+    match mode {
+        1 => tint(pixels, Tone::MeanPlusOne, factors),
+        2 => tint(pixels, Tone::Multiply, factors),
+        17 => tint(pixels, Tone::Luma, factors),
+        _ => filter_rows(
+            pixels,
+            frame.width as usize,
+            kernel as u16,
+            (kernel >> 16) as u16,
+            matches!(mode, 256 | 258),
+            matches!(mode, 258 | 514).then_some(factors),
+        )
+        .map_err(|_| error("SHINKI_EMU_CMVS_IMAGE_FILTER_KERNEL"))?,
     }
     Ok(())
-}
-
-fn multiply(pixel: &mut [u8], factors: [u8; 3]) {
-    for channel in 0..3 {
-        pixel[channel] =
-            ((u32::from(pixel[channel]) * u32::from(factors[channel])) >> 7).min(255) as u8;
-    }
 }
 
 #[cfg(test)]

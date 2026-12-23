@@ -1,7 +1,7 @@
 use super::*;
 use shinki_emu_sdk::runtime::{RuntimeStatus, WindowState};
 use std::{
-    sync::mpsc::{Receiver, RecvTimeoutError},
+    sync::mpsc::Receiver,
     time::{Duration, Instant},
 };
 pub(super) struct Launch {
@@ -146,25 +146,14 @@ fn pump(
     commands: Receiver<Command>,
 ) -> Result<(), Failure> {
     let started = Instant::now();
-    let mut previous = Instant::now();
+    let mut pump =
+        shinki_emu_sdk::native::pump::CommandPump::new(commands, Duration::from_millis(8));
     let mut paused = session.native_suspended();
     let mut finished = false;
     let mut window_sequence = 0u64;
-    while !shared.is_cancelled() {
-        let command = match commands.recv_timeout(Duration::from_millis(8)) {
-            Ok(command) => Some(command),
-            Err(RecvTimeoutError::Timeout) => None,
-            Err(RecvTimeoutError::Disconnected) => break,
-        };
-        if shared.is_cancelled() {
-            break;
-        }
-        let now = Instant::now();
-        let elapsed = now
-            .duration_since(previous)
-            .as_nanos()
-            .min(u128::from(u64::MAX)) as u64;
-        previous = now;
+    while let Some(tick) = pump.next_tick(|| shared.is_cancelled()) {
+        let command = tick.command;
+        let elapsed = tick.elapsed_ns;
         let response = match command {
             Some(Command::Control(control)) => {
                 paused = control == abi::CONTROL_PAUSE;
@@ -180,7 +169,7 @@ fn pump(
                 } else {
                     abi::SESSION_RUNNING
                 };
-                previous = Instant::now();
+                pump.reset_clock();
                 continue;
             }
             Some(Command::Input(_)) if finished => continue,
@@ -214,7 +203,7 @@ fn pump(
             shinki_emu_sdk::native::window_request(&shared.services, window_sequence, &command)?;
         }
         if response.reset_clock {
-            previous = Instant::now();
+            pump.reset_clock();
         }
         shared
             .state

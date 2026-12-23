@@ -227,8 +227,7 @@ unsafe extern "C" fn open(
             || !request.header.accepts::<abi::OpenRequest>()
             || !request.host.header.accepts::<abi::HostServices>()
             || request.session_epoch == 0
-            || request.window.focused > 1
-            || request.window.suspended > 1
+            || !request.window.flags_valid()
         {
             return Err(invalid(abi::INVALID_ARGUMENT));
         }
@@ -445,30 +444,17 @@ unsafe extern "C" fn frame(
             output_epoch: 1,
             generation: published.generation,
         };
-        let mut result = abi::FrameSurface {
-            state: abi::FRAME_UNCHANGED,
-            reserved: 0,
+        let result = abi::FrameSurface::snapshot(
+            after,
             identity,
-            timestamp_ns: published.timestamp_ns,
-            info: published.info,
-            cpu: abi::CpuLease {
-                pixels: abi::Bytes::EMPTY,
-                owner: std::ptr::null_mut(),
-                release: None,
+            published.info,
+            published.timestamp_ns,
+            || {
+                abi::lease_cpu(&published.pixels, &handle.shared.leases, |pixels| {
+                    pixels.as_slice()
+                })
             },
-        };
-        if after != identity {
-            if let Some(lease) = shinki_emu_sdk::native::lease_cpu(
-                &published.pixels,
-                &handle.shared.leases,
-                |pixels| pixels.as_slice(),
-            ) {
-                result.state = abi::FRAME_READY;
-                result.cpu = lease;
-            } else {
-                result.state = abi::FRAME_PENDING;
-            }
-        }
+        );
         unsafe { output.write(result) };
         Ok(())
     })

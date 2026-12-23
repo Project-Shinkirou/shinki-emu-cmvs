@@ -93,15 +93,13 @@ impl CmvsScene {
         });
         if rebuild {
             let source = self.cached_texture(&presentation.mask, archive)?;
-            let mut values = Vec::with_capacity(frame.width as usize * frame.height as usize);
-            for y in 0..frame.height {
-                let row = u64::from(y) * u64::from(source.height) / u64::from(frame.height);
-                for x in 0..frame.width {
-                    let column = u64::from(x) * u64::from(source.width) / u64::from(frame.width);
-                    let offset = (row * u64::from(source.width) + column) as usize * 4;
-                    values.push(source.rgba8[offset]);
-                }
-            }
+            let values = roukaku_legacy_media::raster_ops::coverage_red(
+                source.rgba8.as_ref(),
+                (source.width, source.height),
+                (frame.width, frame.height),
+                frame.rgba8.len() / 4,
+            )
+            .map_err(|_| error("SHINKI_EMU_CMVS_MASK_SIZE"))?;
             self.presentation_mask = Some(PresentationMask {
                 uri: presentation.mask.clone(),
                 width: frame.width,
@@ -119,15 +117,9 @@ impl CmvsScene {
 }
 
 pub(super) fn apply_mask(frame: &mut TextureFrame, mask: &[u8], alpha: &[u8; 256]) {
-    for (pixel, value) in frame
-        .rgba8
-        .make_mut_for_update()
-        .as_chunks_mut::<4>()
-        .0
-        .iter_mut()
-        .zip(mask)
-    {
-        pixel[3] =
-            ((u16::from(pixel[3]) * u16::from(alpha[usize::from(*value)]) + 127) / 255) as u8;
-    }
+    roukaku_legacy_media::raster_ops::multiply_alpha(
+        frame.rgba8.make_mut_for_update(),
+        mask,
+        alpha,
+    );
 }
