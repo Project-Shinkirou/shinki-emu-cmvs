@@ -68,7 +68,9 @@ fn portable_program() {
         code.extend((0x2000 | op).to_le_bytes());
     }
     let pool = b"red.pb3\0sample.mgv\0voice.wav\0CMVS\0\0blu.pb3\0";
-    for mode in ["scene", "audio", "movie", "save", "restore", "text"] {
+    for mode in [
+        "scene", "audio", "movie", "save", "commit", "restore", "text",
+    ] {
         let mut code = vec![];
         command(&mut code, 17, &[0, 34]);
         command(&mut code, 23, &[0, 34]);
@@ -86,9 +88,13 @@ fn portable_program() {
                 command(&mut code, 586, &[0, 256, 1]);
             }
             "movie" => command(&mut code, 196, &[8]),
-            "save" => {
+            "save" | "commit" => {
                 command(&mut code, 690, &[]);
                 command(&mut code, 694, &[987]);
+                if mode == "commit" {
+                    command(&mut code, 690, &[]);
+                    command(&mut code, 694, &[988]);
+                }
             }
             "restore" => {
                 command(&mut code, 320, &[0, 0, 0, 0, 160, 96]);

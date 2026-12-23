@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright
 
 repo = Path(__file__).resolve().parents[1]
 root = repo.parent
-preview = root / "preview"
+preview = root / "preview-commit"
 fixtures = root / "fixtures"
 manager = Path(sys.argv[1]).resolve()
 metadata = Path(sys.argv[2]).resolve()
@@ -69,7 +69,7 @@ def media():
             "-f",
             "lavfi",
             "-i",
-            "sine=frequency=440:duration=1:sample_rate=48000",
+            "sine=frequency=440:duration=2:sample_rate=48000",
             "-ac",
             "2",
             str(fixtures / "voice.wav"),
@@ -89,8 +89,8 @@ def sha(b):
 
 
 media()
-assert revision(manager) == "13e13bb11a370c15e759c7e6aee0a2be8c4056dd"
-assert revision(root / "CoreKit") == "96aa17b2126d573e15929d0a2b1add17d566d0c5"
+assert revision(manager) == "1fd17f01b4a8178951748539a0d6677017a47f16"
+assert revision(root / "CoreKit") == "c727bf162d479431254d859184dfad5d27778a6a"
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -124,8 +124,22 @@ with http.server.ThreadingHTTPServer(
     (directory / "index.json").write_bytes(index)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     names = ["red.pb3", "blu.pb3", "cmvs.cfg", "voice.wav", "sample.mgv"]
-    modes = sys.argv[3:] or ["scene", "audio", "movie", "save", "restore", "text"]
-    names.extend(name + ".ps3" for name in modes)
+    modes = sys.argv[3:] or [
+        "scene",
+        "audio",
+        "movie",
+        "save",
+        "restore",
+        "text",
+        "commit",
+        "reject",
+        "cancel",
+        "missing",
+    ]
+    names.extend(
+        ("commit" if name in ("reject", "cancel", "missing") else name) + ".ps3"
+        for name in modes
+    )
     encoded = {n: base64.b64encode((fixtures / n).read_bytes()).decode() for n in names}
     print(
         json.dumps(

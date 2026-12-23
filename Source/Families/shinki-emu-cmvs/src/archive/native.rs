@@ -159,8 +159,12 @@ impl CmvsArchive {
 
 fn game_file(root: &Path, relative: &str) -> Result<Option<PathBuf>, CoreError> {
     validate_search_path(relative)?;
-    #[cfg(target_arch="wasm32")]
-    crate::web::files::stage(relative).map_err(|_|path_error())?;
+    #[cfg(target_arch = "wasm32")]
+    if !relative.starts_with("save/") {
+        return crate::web::files::size(relative)
+            .map(|size| size.map(|_| root.join(relative)))
+            .map_err(|_| path_error());
+    }
     match std::fs::metadata(root.join(relative)) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(_) => Err(invalid(
@@ -175,6 +179,17 @@ fn game_file(root: &Path, relative: &str) -> Result<Option<PathBuf>, CoreError> 
 }
 
 pub(super) fn native_size(path: &Path) -> Result<u64, CoreError> {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(name) = path
+        .to_str()
+        .and_then(|s| s.strip_prefix("/game/"))
+        .filter(|s| !s.starts_with("save/"))
+    {
+        return crate::web::files::size(name)
+            .map_err(|_| path_error())?
+            .filter(|s| *s <= MAX_ENTRY_BYTES)
+            .ok_or_else(path_error);
+    }
     let size = std::fs::metadata(path).map_err(|_| path_error())?.len();
     if size > MAX_ENTRY_BYTES {
         return Err(path_error());
@@ -187,6 +202,14 @@ pub(super) fn read_native_range(
     offset: u64,
     length: u64,
 ) -> Result<Vec<u8>, CoreError> {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(name) = path
+        .to_str()
+        .and_then(|s| s.strip_prefix("/game/"))
+        .filter(|s| !s.starts_with("save/"))
+    {
+        return crate::web::files::range(name, offset, length).map_err(|_| path_error());
+    }
     let mut file = File::open(path).map_err(|_| path_error())?;
     let before = file.metadata().map_err(|_| path_error())?;
     if before.len() > MAX_ENTRY_BYTES

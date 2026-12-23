@@ -65,6 +65,8 @@ pub(crate) struct CmvsSession {
     /// A load whose interpreter-state switch waits for the menu render
     /// pump to exit (the native program switch happens after the fade
     /// completes and the menu unwinds, not at the script's cmd 693).
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) pending_write: Option<(u32, Option<u32>)>,
     pending_load: Option<Box<crate::system_save::slot::NativeSlot>>,
     /// Native commands 128/690 capture A/C before the save menu writes a slot.
     captured_native_slot: Option<SessionResult<Box<crate::system_save::slot::NativeSlot>>>,
@@ -172,6 +174,8 @@ impl CmvsSession {
             native_render_size,
             selected: None,
             fade_level: 1.0,
+            #[cfg(target_arch = "wasm32")]
+            pending_write: None,
             pending_load: None,
             captured_native_slot: None,
             last_loaded_parent: None,
@@ -951,6 +955,11 @@ impl CmvsSession {
                 result_field_offset,
             } => {
                 let result = native_slot_info::set_title(&self.game_root, slot, &title);
+                #[cfg(target_arch = "wasm32")]
+                if result {
+                    self.pending_write = Some((slot, Some(result_field_offset)));
+                    return Ok(());
+                }
                 self.vm
                     .write_interpreter_word(result_field_offset, u32::from(result));
                 Ok(())
@@ -961,6 +970,11 @@ impl CmvsSession {
                 result_field_offset,
             } => {
                 let result = native_slot_info::set_metadata(&self.game_root, slot, metadata);
+                #[cfg(target_arch = "wasm32")]
+                if result {
+                    self.pending_write = Some((slot, Some(result_field_offset)));
+                    return Ok(());
+                }
                 self.vm
                     .write_interpreter_word(result_field_offset, u32::from(result));
                 Ok(())
@@ -1088,23 +1102,42 @@ impl CmvsSession {
                         &format!("save slot write failed: {cause}"),
                     )
                 })?;
-                // The settings field 88 (`sub_45C360`'s reader behind the
-                // case-864 copy and the case-866 `top==1 && field>=0`
-                // predicate) is the most-recent-save slot: the reset
-                // helper parks it at -1 and the save transaction records
-                // the written slot, which the load-menu poll reads as
-                // "a save exists".
-                self.vm.settings_words.insert(88, slot);
-                tracing::info!(
-                    event = "cmvs.session.save_written",
-                    slot,
-                    bytes = bytes.len()
-                );
-                crate::vm::native_slot::request_native_record(&mut self.vm, 30).map_err(core)?;
-                Ok(())
+                #[cfg(target_arch = "wasm32")]
+                {
+                    self.pending_write = Some((slot, None));
+                    Ok(())
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                self.complete_slot(slot, bytes.len())
             }
             _ => Ok(()),
         }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn confirm_write(&mut self, bytes: usize) -> SessionResult<()> {
+        let (slot, field) = self
+            .pending_write
+            .take()
+            .ok_or_else(|| error("CMVS_SAVE_RECEIPT", "unexpected receipt"))?;
+        if let Some(field) = field {
+            self.vm.write_interpreter_word(field, 1);
+            Ok(())
+        } else {
+            self.complete_slot(slot, bytes)
+        }
+    }
+    fn complete_slot(&mut self, slot: u32, bytes: usize) -> SessionResult<()> {
+        // The settings field 88 (`sub_45C360`'s reader behind the
+        // case-864 copy and the case-866 `top==1 && field>=0`
+        // predicate) is the most-recent-save slot: the reset
+        // helper parks it at -1 and the save transaction records
+        // the written slot, which the load-menu poll reads as
+        // "a save exists".
+        self.vm.settings_words.insert(88, slot);
+        tracing::info!(event = "cmvs.session.save_written", slot, bytes);
+        crate::vm::native_slot::request_native_record(&mut self.vm, 30).map_err(core)?;
+        Ok(())
     }
 
     /// Resolves one crossfade BGM reference through the native audio search
@@ -1450,6 +1483,10 @@ impl CmvsSession {
                 self.action(action)
                     .map_err(|failure| diagnostics::instruction(&instruction, failure))?;
             }
+            #[cfg(target_arch = "wasm32")]
+            if self.pending_write.is_some() {
+                return Ok(());
+            }
             // The overlay ring's gate at 370566 reads the polled word and
             // its own jfc at 370590 branches on it: with the ring alive
             // the script consumes the message itself, so the host must
@@ -1720,6 +1757,11 @@ impl CmvsSession {
         while self.phase >= 1_000_000_000 {
             self.phase -= 1_000_000_000;
             self.tick()?;
+            #[cfg(target_arch = "wasm32")]
+            if self.pending_write.is_some() {
+                self.phase = 0;
+                break;
+            }
         }
         Ok(AdvanceResponse {
             window_command: self.pending_window.take(),

@@ -94,7 +94,7 @@ jobs:
     env:
       TARGET: ${{ matrix.target }}
       MODE: ${{ matrix.mode }}
-      COREKIT_REV: 96aa17b2126d573e15929d0a2b1add17d566d0c5
+      COREKIT_REV: c727bf162d479431254d859184dfad5d27778a6a
       CORE_REPO: https://github.com/${{ github.repository }}
       PLUGIN_ID: shinki.emu.cmvs
       PRODUCER: shinki-emu-cmvs
@@ -271,9 +271,9 @@ jobs:
     permissions:
       contents: write
       actions: read
-    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-publish.yml@96aa17b2126d573e15929d0a2b1add17d566d0c5
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-publish.yml@c727bf162d479431254d859184dfad5d27778a6a
     with:
-      corekit-rev: 96aa17b2126d573e15929d0a2b1add17d566d0c5
+      corekit-rev: c727bf162d479431254d859184dfad5d27778a6a
       plugin-id: shinki.emu.cmvs
       targets: ${{ needs.plan.outputs.targets }}
       artifact-pattern: standalone-shinki.emu.cmvs-*

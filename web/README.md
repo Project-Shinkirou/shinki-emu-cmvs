@@ -1,8 +1,8 @@
 # CMVS browser integration candidate
 
-This build targets the Manager Worker with ABI v4 layout 2, FileTreeV1 and AudioOutputV1.
+This build targets the Manager Worker with ABI v4 layout 2, FileTreeV1, AudioOutputV1 and optional FileCommitV1.
 It requires a 48 kHz audio port with consumption feedback (Manager commit
-`13e13bb11a370c15e759c7e6aee0a2be8c4056dd`). Manager 0.6.3 lacks that clock.
+`1fd17f01b4a8178951748539a0d6677017a47f16`). Manager 0.6.3 lacks that clock.
 The candidate descriptor is for local testing only. Release packaging and publication remain separate.
 
 ## Execution
@@ -15,21 +15,30 @@ and runs command intake and bounded PCM mixing on that Worker. CoreKit owns the 
 protocol and playback counters. The Worker reads Theora packets through ogg and
 oxideav-theora on one thread. The existing audio decoder handles Vorbis.
 
-The Web entry is a loose `start.ps3` in the authorized directory. Files are staged into
-private MEMFS on demand in 256 KiB reads, up to 64 MiB per file and 256 MiB total.
-A requested file is materialized in full. No archive support or protected game testing.
+The Web entry is a loose `start.ps3` in the authorized directory. The native
+resource resolver and CmvsArchive stat/read_range use FileTreeV1 directory metadata
+and direct 256 KiB reads. Decoders requesting a whole resource still receive it
+(up to 64 MiB per request). Only configuration and the mutable save overlay are staged
+in private MEMFS. Directory metadata is bounded to 65536 entries and 4 MiB of names per
+directory. CPZ is rejected. The native archive-order tests use prepared index entries.
+They establish no standalone plain archive format. No protected game testing.
 The video stream limit is 32 MiB and the coded image budget is 2048 × 2048 pixels.
-The save overlay supports up to 1024 flat files and 128 MiB on flush. Pause and
-close publish changes through FileTreeV1. Crash recovery and atomic multi-file commits
-require a host contract beyond per-file writes. CPU effects parity, sustained performance,
+The save overlay supports up to 1024 flat files and 128 MiB on flush. Slot saves
+and title or metadata edits suspend script dispatch while the Worker polls FileCommitV1.
+Only success allows the next instruction, most-recent-slot update or dependent record.
+A missing service or rejected receipt fails the slot operation and ends the session.
+Closing abandons the observation. An already dispatched write may still settle.
+Other files use the existing pause/close FileTreeV1 queue without persistence receipts.
+There is no atomic multi-file transaction or guarantee of recovery after a crash.
+CPU effects parity, sustained performance,
 whole-game compatibility and native-to-browser slot interchange remain unverified.
 
 ## Reproduce on a private checkout
 
-Use sibling CoreKit at `96aa17b2126d573e15929d0a2b1add17d566d0c5`, the pinned
+Use sibling CoreKit at `c727bf162d479431254d859184dfad5d27778a6a`, the pinned
 RoukakuEngine dependency, Rust wasm32-unknown-emscripten, an activated Emscripten SDK,
 FFmpeg with libtheora and libvorbis, Python Playwright and Chrome. Copy the Manager
-candidate static root into a private sibling directory named preview. The script
+candidate static root into a private sibling directory named preview-commit. The script
 writes its test catalog and ZIP there. Supply paths to the Manager source checkout
 and the metadata tools checkout (tested with `98864179ea0c227ad110d95606055facc3988dc5`).
 From the CMVS root in PowerShell run
@@ -49,5 +58,8 @@ installs via Manager on localhost port 18867. The Worker probes verify image col
 text raster variation, nonzero PCM, changing movie pixels and CSV2 slot 987. A second
 Worker waits on blue until input releases command 339 and restores red via command
 693 and fade completion. The raw probes use controlled consumption receipts.
-Two real player runs independently sample the Manager AudioWorklet with an AnalyserNode
+The commit probe delays the first receipt and verifies that the second slot is
+submitted only after it. Negative probes reject the receipt, close while pending, or
+omit the service. A separate Manager player run persists both slots and reopens storage.
+Two real audio player runs independently sample the Manager AudioWorklet with an AnalyserNode
 and check started and closed events. No commercial game files are needed.

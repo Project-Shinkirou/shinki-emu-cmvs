@@ -12,9 +12,11 @@ async ([encoded, modes]) => {
   const game = {id: 'cmvs-native-save'}
   const sleep = n => new Promise(resolve => setTimeout(resolve, n))
   for (const mode of modes) {
+    const script = ['reject','cancel','missing'].includes(mode) ? 'commit' : mode
     const paths = ['start.ps3','cmvs.cfg','red.pb3','blu.pb3','voice.wav','sample.mgv']
-    const files = paths.map(path => new File([Uint8Array.from(atob(encoded[path === 'start.ps3' ? mode+'.ps3' : path]), c=>c.charCodeAt(0))],path))
-    const storage = await mount(game, [], ['save/'])
+    const files = paths.map(path => new File([Uint8Array.from(atob(encoded[path === 'start.ps3' ? script+'.ps3' : path]), c=>c.charCodeAt(0))],path))
+    const target = script === 'commit' ? {id:'cmvs-'+mode} : game
+    const storage = await mount(target, [], ['save/'])
     const worker = new Worker('./worker.js', {type:'module'})
     const canvas = new OffscreenCanvas(160,96)
     const {port1,port2} = new MessageChannel()
@@ -29,9 +31,16 @@ async ([encoded, modes]) => {
       }
       throw Error(mode + ' timeout waiting for ' + type)
     }
-    worker.onmessage = ({data}) => {
+    const receipts = []
+    worker.onmessage = ({data,ports}) => {
       if (data.type === 'error') error = data.message
-      else if (data.type === 'persist') writes = writes.then(()=>storage.persist(data.path,data.bytes))
+      else if (data.type === 'persist') {
+        if (ports.length) {
+          receipts.push({path:data.path, bytes:data.bytes, port:ports[0]})
+          events.push({type:'receipt'})
+        } else if (/save[0-9]+[.]dat$/.test(data.path)) error = 'Unconfirmed slot write'
+        else writes = writes.then(()=>storage.persist(data.path,data.bytes))
+      }
       else events.push(data)
     }
     worker.onerror = e => {error = e.message || 'Worker failed'}
@@ -46,8 +55,49 @@ async ([encoded, modes]) => {
     }
     try {
       worker.postMessage({...core,type:'start',canvas,width:160,height:96,display:{period:0,passes:[]},
-        files,paths,saves:storage.saves,audioPort:port2,sampleRate:48000},[canvas,port2])
+        files,paths,fileCommit:mode==='missing'?0:1,saves:storage.saves,audioPort:port2,sampleRate:48000},[canvas,port2])
       await wait('started')
+      if (script === 'commit' || mode === 'save') {
+        if (mode !== 'missing') {
+          await wait('receipt')
+          // A pending transaction must leave the Worker responsive to pause/resume.
+          worker.postMessage({type:'menu'})
+          await wait('menu')
+          worker.postMessage({type:'pause',mask:0})
+          await sleep(120)
+          if (receipts.length !== 1 || receipts[0].path !== 'save/save987.dat') throw Error('Save order')
+          const first = receipts[0]
+          if (mode === 'cancel') {
+            worker.postMessage({type:'close'})
+            await wait('closed')
+            await storage.persist(first.path,first.bytes)
+            first.port.postMessage(true)
+            if (receipts.length !== 1) throw Error('Dependent write after close')
+            results.push([mode, 'closed while pending'])
+            continue
+          }
+          if (mode === 'reject') first.port.postMessage(false)
+          else {
+            await storage.persist(first.path,first.bytes)
+            first.port.postMessage(true)
+          }
+        }
+        if (mode === 'reject' || mode === 'missing') {
+          for (let i=0;i<200 && !error;i++) await sleep(25)
+          const expected = mode==='reject' ? 'slot persistence not confirmed' : 'file_commit v1 required for slot writes'
+          if (!error?.includes(expected) || receipts.length !== (mode==='reject'?1:0))
+            throw Error(mode+' should stop before dependent write: '+error)
+          results.push([mode,error])
+          continue
+        }
+        if (mode === 'commit') {
+          await wait('receipt')
+          const second = receipts[1]
+          if (second.path !== 'save/save988.dat') throw Error('Wrong successor')
+          await storage.persist(second.path,second.bytes)
+          second.port.postMessage(true)
+        }
+      }
       const timer = setInterval(()=>port1.postMessage(480),10)
       try {
         for (let i=0;i<(mode==='movie'?8:2);i++) {
@@ -65,7 +115,7 @@ async ([encoded, modes]) => {
       worker.postMessage({type:'close'})
       await wait('closed')
       await writes
-      const saves=(await mount(game,[],['save/'])).saves
+      const saves=(await mount(target,[],['save/'])).saves
       const slot=new Map(saves).get('save/save987.dat')
       const result={mode,pixels,colors,peak,played,slot:slot?.length,magic:slot && String.fromCharCode(...slot.slice(0,4))}
       console.log(JSON.stringify(result))
@@ -76,8 +126,30 @@ async ([encoded, modes]) => {
       if (mode==='text' && Math.max(...colors)<4) throw Error('No antialiased text')
       if (mode==='restore' && (result.magic!=='CSV2' || pixels[0][2]!==240 || pixels[1][0]!==240))
         throw Error('Input did not restore saved red scene from blue')
+      if (mode==='commit' && (receipts.length!==2 || !new Map(saves).has('save/save988.dat'))) throw Error('Missing successor')
       if (mode==='save' && result.magic!=='CSV2') throw Error('Native slot missing')
     } finally {worker.terminate(); port1.close()}
+  }
+  if (modes.includes('commit')) {
+    const {play, sessionAction} = await import('./player.js')
+    const testGame = {id:'cmvs-player-receipts'}
+    const storage = await mount(testGame, [], ['save/'])
+    const entries = ['start.ps3','cmvs.cfg','red.pb3'].map(path => ({
+      path, file:new File([Uint8Array.from(atob(encoded[path==='start.ps3'?'commit.ps3':path]), c=>c.charCodeAt(0))],path)
+    }))
+    const events = []
+    let timeout
+    try {
+      await play(core,entries,storage,null,{silent:false},event=>{
+        events.push(event)
+        if (event==='started') timeout=setTimeout(()=>sessionAction('leave'),1200)
+      })
+    } finally {clearTimeout(timeout)}
+    const saved = new Map((await mount(testGame, [], ['save/'])).saves)
+    if (events.join() !== 'started,closed' || ![987,988].every(i=>
+      String.fromCharCode(...(saved.get('save/save'+i+'.dat') || []).slice(0,4))==='CSV2'))
+      throw Error('Real Manager did not commit both slots')
+    results.push(['player-commit',...events,'CSV2 x 2'])
   }
   if (!modes.includes('audio')) return results
   // Exercise the browser player as well as the raw Worker message checks.

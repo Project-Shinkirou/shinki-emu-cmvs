@@ -149,7 +149,10 @@ unsafe extern "C" fn open(
                     "48 kHz audio feedback required",
                 )
             })?;
-        let files = files::Mount::open(tree)?;
+        let files = files::Mount::open(
+            tree,
+            unsafe { abi::FileCommitV1::from_request(req) }.map_err(invalid)?,
+        )?;
         let root = std::path::PathBuf::from("/game");
         let archive = Arc::new(CmvsArchive::loose(root.clone()).map_err(family::core)?);
         let window = WindowState {
@@ -271,12 +274,24 @@ unsafe extern "C" fn advance(
             if p.services.is_cancelled() {
                 return Err(invalid(abi::CANCELLED));
             }
+            if p.session.pending_write.is_some() {
+                let Some(len) = p.files.poll()? else {
+                    p.session.pump_pcm()?;
+                    *out = p.identity;
+                    p.timestamp = 0;
+                    return Ok(());
+                };
+                p.session.confirm_write(len)?;
+            }
             let elapsed = if p.timestamp == 0 {
                 16_666_667
             } else {
                 now.saturating_sub(p.timestamp).min(33_333_333)
             };
             let response = p.session.advance(elapsed, &p.events)?;
+            if let Some((slot, _)) = p.session.pending_write {
+                p.files.submit(slot)?;
+            }
             p.events.clear();
             p.session.pump_pcm()?;
             p.finished = response.status == RuntimeStatus::Finished;
@@ -329,7 +344,7 @@ unsafe extern "C" fn pause(raw: abi::Session, value: u32, error: *mut abi::Error
         p.session.native_pause(value != 0)?;
         p.paused = value != 0;
         p.timestamp = 0;
-        if p.paused {
+        if p.paused && p.session.pending_write.is_none() {
             p.files.flush()?;
         }
         Ok(())
@@ -360,6 +375,7 @@ unsafe extern "C" fn state(
 }
 unsafe extern "C" fn cancel(raw: abi::Session) {
     if let Ok(p) = unsafe { player(raw) } {
+        p.files.abandon();
         p.cancelled = true
     }
 }
@@ -369,8 +385,14 @@ unsafe extern "C" fn close(raw: abi::Session, error: *mut abi::Error) -> abi::St
             return Err(bad());
         }
         let mut p = unsafe { Box::from_raw(raw.cast::<Player>()) };
+        let incomplete = p.session.pending_write.is_some();
+        if incomplete {
+            p.files.abandon();
+        }
         let closed = p.session.close();
-        p.files.flush()?;
+        if !incomplete {
+            p.files.flush()?;
+        }
         closed?;
         Ok(())
     })
