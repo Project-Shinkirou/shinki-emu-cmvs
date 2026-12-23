@@ -159,6 +159,8 @@ impl CmvsArchive {
 
 fn game_file(root: &Path, relative: &str) -> Result<Option<PathBuf>, CoreError> {
     validate_search_path(relative)?;
+    #[cfg(target_arch="wasm32")]
+    crate::web::files::stage(relative).map_err(|_|path_error())?;
     match std::fs::metadata(root.join(relative)) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(_) => Err(invalid(

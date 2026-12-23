@@ -16,6 +16,8 @@
 //! so the script lifecycle stays native-faithful; `has_video_stream()`
 //! reports the gap honestly.
 
+#[cfg(target_arch = "wasm32")]
+mod theora;
 use super::*;
 use crate::family::error;
 use shinki_emu_sdk::runtime::SessionResult;
@@ -51,6 +53,9 @@ pub(super) struct MoviePlayer {
     audio_generation: u64,
     clock_frames_played: u64,
     /// Incremental Theora decoder driven by the separately stored audio clock.
+    #[cfg(target_arch = "wasm32")]
+    video: Option<theora::Video>,
+    #[cfg(not(target_arch = "wasm32"))]
     video: Option<shinki_emu_sdk::video::VideoDecoderWorker>,
     /// Bounded decoded-frame ring keyed by decode sequence; the native
     /// decode worker keeps an eight-frame cache, this mirrors it.
@@ -85,8 +90,9 @@ impl MoviePlayer {
                 "movie timing fields are invalid",
             ));
         }
-        let index_end = HEADER_SIZE
-            .checked_add(index_count as usize * 4)
+        let index_end = (index_count as usize)
+            .checked_mul(4)
+            .and_then(|size| HEADER_SIZE.checked_add(size))
             .ok_or_else(|| bad("SHINKI_EMU_CMVS_MGV_HEADER", "movie index size overflowed"))?;
         let ogg_end = index_end
             .checked_add(ogg_bytes)
@@ -116,8 +122,15 @@ impl MoviePlayer {
         let audio_frames = clip_data.frames.len() as f64;
         let audio_rate = clip_data.sample_rate;
         let clip = audio::DecodedClip::from_kira(clip_data);
+        #[cfg(target_arch = "wasm32")]
+        let video = if video_bytes == 0 {
+            None
+        } else {
+            Some(theora::Video::open(&bytes[ogg_end..video_end]).map_err(crate::family::core)?)
+        };
         let audio_generation = audio.play_movie(clip, native_gain)?;
 
+        #[cfg(not(target_arch = "wasm32"))]
         let video = if video_bytes == 0 {
             None
         } else {
@@ -174,6 +187,22 @@ impl MoviePlayer {
         let target = u64::from(*self.frame_indices.get(target_frame as usize)?);
         self.retire_due_frames(target);
 
+        #[cfg(target_arch = "wasm32")]
+        if !self.video_eof
+            && self.frames.len() < FRAME_CACHE
+            && let Some(video) = self.video.as_mut()
+        {
+            match video.next() {
+                Ok(Some((n, frame))) => self.frames.push_back((n, std::sync::Arc::new(frame))),
+                Ok(None) => self.video_eof = true,
+                Err(e) => {
+                    tracing::warn!(event="cmvs.session.movie_video_failed",error=%e);
+                    self.video = None;
+                    self.video_eof = true;
+                }
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         {
             let mut keep_worker = true;
             if let Some(worker) = self.video.as_mut() {
@@ -218,6 +247,7 @@ impl MoviePlayer {
         }
         self.retire_due_frames(target);
 
+        #[cfg(not(target_arch = "wasm32"))]
         if !self.video_eof {
             if let Some(worker) = self.video.as_mut() {
                 let available = FRAME_CACHE - self.frames.len();
@@ -271,6 +301,7 @@ impl MoviePlayer {
 
 /// Converts tightly packed BGRA8 into RGBA8.
 
+#[cfg(not(target_arch = "wasm32"))]
 fn bgra_to_rgba(bgra8: &[u8]) -> Vec<u8> {
     let mut rgba = vec![0_u8; bgra8.len()];
     for (dst, src) in rgba

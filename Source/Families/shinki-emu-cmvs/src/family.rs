@@ -36,10 +36,12 @@ impl Drop for Lease {
         ACTIVE.store(false, Ordering::Release);
     }
 }
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Default)]
 pub(crate) struct CmvsProvider {
     gpu_instance: Option<wgpu::Instance>,
 }
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn cmvs_descriptor() -> RuntimeDescriptor {
     let field = |id: &str, label: &str, default: &str| ConfigField {
         id: id.into(),
@@ -64,6 +66,7 @@ pub(crate) fn cmvs_descriptor() -> RuntimeDescriptor {
         ],
     }
 }
+#[cfg(not(target_arch = "wasm32"))]
 impl CmvsProvider {
     pub(crate) fn descriptor(&self) -> SessionResult<RuntimeDescriptor> {
         let d = cmvs_descriptor();

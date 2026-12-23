@@ -77,6 +77,7 @@ pub struct CmvsArchive {
     archives: Vec<ArchiveFile>,
     entries: BTreeMap<String, MountedEntry>,
     loose: BTreeMap<String, LooseSource>,
+#[cfg(not(target_arch="wasm32"))]
     scheme: CmvsSchemeProfile,
     ephemeral_entry: Mutex<Option<(String, OwnedByteBuffer)>>,
 }
@@ -217,6 +218,17 @@ impl CmvsArchive {
         }
     }
 
+#[cfg(target_arch="wasm32")]
+pub(crate) fn loose(root:PathBuf)->Result<Self,CoreError>{
+ let mut archive=Self{game_root:None,prefix:"cmvs:/".into(),archives:vec![],entries:BTreeMap::new(),loose:BTreeMap::new(),ephemeral_entry:Mutex::new(None)};
+ archive.bind_game_root(root)?;
+ Ok(archive)
+}
+#[cfg(target_arch="wasm32")]
+fn decode_entry(&self,_:&MountedEntry)->Result<(OwnedByteBuffer,bool),CoreError>{
+ Err(CoreError::invalid("CMVS_WEB_LOOSE_ONLY","Only loose resources are supported"))
+}
+#[cfg(not(target_arch="wasm32"))]
     fn decode_entry(&self, entry: &MountedEntry) -> Result<(OwnedByteBuffer, bool), CoreError> {
         let archive = &self.archives[entry.archive];
         verify_archive_stamp(archive)?;

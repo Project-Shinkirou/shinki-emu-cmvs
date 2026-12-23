@@ -1,6 +1,9 @@
 use super::*;
+#[cfg(target_arch = "wasm32")]
+use shinki_emu_abi::AudioProgressV1 as NativeAudioProgress;
+#[cfg(not(target_arch = "wasm32"))]
 use shinki_emu_sdk::NativeAudioProgress;
-#[cfg(not(target_env = "ohos"))]
+#[cfg(not(any(target_env = "ohos", target_arch = "wasm32")))]
 use shinki_emu_sdk::NativeAudioProgressReader;
 use std::collections::VecDeque;
 
@@ -18,7 +21,7 @@ pub(in crate::session::audio) trait PlaybackSource: Send + Sync {
     fn progress(&self) -> NativeAudioProgress;
 }
 
-#[cfg(not(target_env = "ohos"))]
+#[cfg(not(any(target_env = "ohos", target_arch = "wasm32")))]
 impl PlaybackSource for NativeAudioProgressReader {
     fn progress(&self) -> NativeAudioProgress {
         NativeAudioProgressReader::progress(self)

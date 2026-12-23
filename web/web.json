@@ -1,0 +1,20 @@
+{
+  "plugin_id": "shinki.emu.cmvs",
+  "family_id": "cmvs",
+  "display_name": "Shinki CMVS",
+  "version": "0.1.1-web.1",
+  "prebuilt": "out",
+  "license": "GPL-3.0-only",
+  "licenses": [
+    "LICENSE-GPL-3.0",
+    "LICENSE-APACHE",
+    "LICENSE-MIT",
+    "Assets/Fonts/OFL-NotoSansJP.txt",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "userFiles": [
+    "save/"
+  ],
+  "abi_layout": "53484b4900040002",
+  "target": "wasm32-unknown-emscripten"
+}

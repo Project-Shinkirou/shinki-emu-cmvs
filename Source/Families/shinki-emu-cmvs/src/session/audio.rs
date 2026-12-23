@@ -8,9 +8,9 @@
 //! blocks on the device queue so the device callback never calls back into
 //! the Family.
 use crate::family::error;
-#[cfg(any(not(target_env = "ohos"), test))]
+#[cfg(any(not(any(target_env = "ohos", target_arch = "wasm32")), test))]
 use roukaku_platform::AudioWakeRegistration;
-#[cfg(not(target_env = "ohos"))]
+#[cfg(not(any(target_env = "ohos", target_arch = "wasm32")))]
 use shinki_emu_sdk::NativeAudioOutput;
 #[cfg(target_env = "ohos")]
 use shinki_emu_sdk::runtime::{AudioSink, OhosAudioOutput, PcmFormat, PcmFormatSpec};
@@ -20,6 +20,8 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
 use std::time::Duration;
+#[cfg(target_arch = "wasm32")]
+mod portable;
 mod static_sounds;
 mod streams;
 #[cfg(test)]
@@ -262,7 +264,9 @@ pub(crate) struct Cancellation {
 
 #[derive(Clone)]
 enum WakeOutput {
-    #[cfg(any(not(target_env = "ohos"), test))]
+    #[cfg(target_arch = "wasm32")]
+    Portable,
+    #[cfg(any(not(any(target_env = "ohos", target_arch = "wasm32")), test))]
     Queue(AudioWakeRegistration),
     #[cfg(target_env = "ohos")]
     Ohos(std::sync::Weak<OhosAudioOutput>),
@@ -272,7 +276,9 @@ impl Cancellation {
     pub(crate) fn cancel(&self) {
         if !self.requested.swap(true, Ordering::AcqRel) {
             match &self.wake_output {
-                #[cfg(any(not(target_env = "ohos"), test))]
+                #[cfg(target_arch = "wasm32")]
+                WakeOutput::Portable => {}
+                #[cfg(any(not(any(target_env = "ohos", target_arch = "wasm32")), test))]
                 WakeOutput::Queue(wake) => {
                     wake.notify();
                 }
@@ -296,8 +302,10 @@ impl Cancellation {
     }
 }
 
-pub(super) struct AudioBridge {
+pub(crate) struct AudioBridge {
     cancellation: Cancellation,
+    #[cfg(target_arch = "wasm32")]
+    portable: std::cell::RefCell<portable::Pump>,
     worker: Option<std::thread::JoinHandle<()>>,
     failure: AudioFailure,
     playback: streams::progress::PlaybackClock,
@@ -373,7 +381,7 @@ trait Output {
     fn flush(&mut self, stop: &AtomicBool) -> SessionResult<Option<()>>;
 }
 
-#[cfg(not(target_env = "ohos"))]
+#[cfg(not(any(target_env = "ohos", target_arch = "wasm32")))]
 impl Output for NativeAudioOutput {
     fn check(&self) -> SessionResult<()> {
         NativeAudioOutput::check(self)
@@ -408,7 +416,7 @@ impl Output for Arc<OhosAudioOutput> {
 }
 
 impl AudioBridge {
-    #[cfg(not(target_env = "ohos"))]
+    #[cfg(not(any(target_env = "ohos", target_arch = "wasm32")))]
     pub(super) fn new() -> SessionResult<Self> {
         Self::start(|wake| {
             let output = NativeAudioOutput::open_bounded_with_wake(DEVICE_STALL_TIMEOUT, wake)?;
@@ -435,7 +443,7 @@ impl AudioBridge {
         )
     }
 
-    #[cfg(any(not(target_env = "ohos"), test))]
+    #[cfg(any(not(any(target_env = "ohos", target_arch = "wasm32")), test))]
     fn start<W: Output + 'static>(
         open: impl FnOnce(AudioWakeRegistration) -> SessionResult<(W, streams::progress::PlaybackClock)>
         + Send
@@ -446,6 +454,7 @@ impl AudioBridge {
         Self::start_with_wake(move || open(writer_wake), WakeOutput::Queue(wake))
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn start_with_wake<W: Output + 'static>(
         open: impl FnOnce() -> SessionResult<(W, streams::progress::PlaybackClock)> + Send + 'static,
         wake_output: WakeOutput,
@@ -676,6 +685,8 @@ impl AudioBridge {
             );
             self.check_failure()?;
         }
+        #[cfg(target_arch = "wasm32")]
+        self.pump(false)?;
         Ok(())
     }
 
@@ -896,7 +907,9 @@ impl Worker {
 fn run_worker(
     output: &mut impl Output,
     commands: &std::sync::mpsc::Receiver<Command>,
-    mut state: Worker,
+    #[cfg(not(target_arch = "wasm32"))] mut state: Worker,
+    #[cfg(target_arch = "wasm32")] state: &mut Worker,
+    #[cfg(target_arch = "wasm32")] mix_one: bool,
     cancelled: &AtomicBool,
     failure: &AudioFailure,
     movie_playback: &Mutex<MoviePlayback>,
@@ -905,8 +918,12 @@ fn run_worker(
     pending_drains: &streams::progress::PendingDrains,
 ) {
     let mut mix = vec![0.0_f32; CHUNK_FRAMES * 2];
+    #[cfg(not(target_arch = "wasm32"))]
     let mut accepted_bus_frames = 0u64;
+    #[cfg(target_arch = "wasm32")]
+    let mut accepted_bus_frames = playback.progress().accepted_frames;
     let mut suspended = false;
+    #[cfg(not(target_arch = "wasm32"))]
     let mut unflushed = false;
     loop {
         // Command intake: drain everything queued, then wait when idle.
@@ -917,6 +934,13 @@ fn run_worker(
             if cancelled.load(Ordering::Acquire) {
                 return;
             }
+            #[cfg(target_arch = "wasm32")]
+            let command = match commands.try_recv() {
+                Ok(command) => command,
+                Err(_) if mix_one && state.any_active() && !suspended => break,
+                Err(_) => return,
+            };
+            #[cfg(not(target_arch = "wasm32"))]
             let command = if state.any_active() && !suspended {
                 match commands.try_recv() {
                     Ok(command) => command,
@@ -1123,7 +1147,10 @@ fn run_worker(
         match output.write(mix, cancelled) {
             Ok(Some(recycled)) => {
                 mix = recycled;
-                unflushed = true;
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    unflushed = true;
+                }
                 let bus_start_frame = accepted_bus_frames;
                 accepted_bus_frames = accepted_bus_frames.wrapping_add(chunk_frames as u64);
                 if let Some(stream) =
@@ -1195,6 +1222,8 @@ fn run_worker(
             Ok(None) => return record_closed(failure, cancelled),
             Err(cause) => return record_error(failure, cause),
         }
+        #[cfg(target_arch = "wasm32")]
+        return;
     }
 }
 

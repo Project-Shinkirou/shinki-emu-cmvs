@@ -177,6 +177,7 @@ impl CmvsArchive {
             archives,
             entries,
             loose,
+#[cfg(not(target_arch="wasm32"))]
             scheme,
             ephemeral_entry: Mutex::new(None),
         })

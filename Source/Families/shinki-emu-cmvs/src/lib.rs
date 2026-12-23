@@ -31,6 +31,14 @@ pub use command::*;
 pub use vm::*;
 
 mod family;
+#[cfg(not(target_arch = "wasm32"))]
 mod native;
 mod session;
+#[cfg(target_arch = "wasm32")]
+mod web;
+#[cfg(not(target_arch = "wasm32"))]
 pub use native::cmvs_query;
+#[cfg(target_arch = "wasm32")]
+pub use web::cmvs_query;
+#[cfg(all(target_arch = "wasm32", feature = "dynamic-plugin-export"))]
+pub use web::shinki_emu_query;

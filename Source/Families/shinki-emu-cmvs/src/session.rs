@@ -1,5 +1,7 @@
 use crate::family::{Lease, core, error};
 use crate::*;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use audio::AudioBridge;
 use roukaku_media_core::TextureFrame;
 use shinki_emu_sdk::runtime::*;
 use std::{collections::BTreeMap, sync::Arc};
@@ -21,7 +23,13 @@ mod render_tests;
 #[cfg(test)]
 mod test_support;
 mod window;
-const MAX_INSTRUCTIONS: u32 = 1_048_576;
+// Yield to the browser on long script loops. The native owner retains its
+// original instruction allowance and scheduling cadence.
+const MAX_INSTRUCTIONS: u32 = if cfg!(target_arch = "wasm32") {
+    16_384
+} else {
+    1_048_576
+};
 const MAX_SCRIPT_RESIDENT: u64 = 256 * 1024 * 1024;
 /// Interpreter word the native loader thread increments as each async
 /// resource completes (dword 2948). `intproc`'s load gate polls it through
@@ -79,13 +87,14 @@ pub(crate) struct CmvsSession {
     _lease: Lease,
 }
 impl CmvsSession {
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn new(
         archive: Arc<CmvsArchive>,
         game_root: std::path::PathBuf,
         entry: &str,
         window: WindowState,
         lease: Lease,
-        gpu_instance: &wgpu::Instance,
+        #[cfg(not(target_arch = "wasm32"))] gpu_instance: &wgpu::Instance,
     ) -> SessionResult<Self> {
         Self::new_with_audio(
             archive,
@@ -97,13 +106,13 @@ impl CmvsSession {
             audio::AudioBridge::new,
         )
     }
-    fn new_with_audio(
+    pub(crate) fn new_with_audio(
         archive: Arc<CmvsArchive>,
         game_root: std::path::PathBuf,
         entry: &str,
         window: WindowState,
         lease: Lease,
-        gpu_instance: &wgpu::Instance,
+        #[cfg(not(target_arch = "wasm32"))] gpu_instance: &wgpu::Instance,
         open_audio: impl FnOnce() -> SessionResult<audio::AudioBridge>,
     ) -> SessionResult<Self> {
         let mut vm = CmvsPs2aVmState::new(0);
@@ -123,6 +132,9 @@ impl CmvsSession {
         // Frame installation transfers directly to its entry. It must not
         // queue a second execution of the same initialization block.
         vm.program_counter = script.header.initial_pc;
+        #[cfg(target_arch = "wasm32")]
+        let mut scene = CmvsScene::new_cpu().map_err(core)?;
+        #[cfg(not(target_arch = "wasm32"))]
         let mut scene = CmvsScene::new(gpu_instance).map_err(core)?;
         scene.set_default_font(default_font);
         scene
@@ -1761,6 +1773,15 @@ impl CmvsSession {
             self.failure = Some(failure.clone());
         }
         result
+    }
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn pump_pcm(&mut self) -> SessionResult<()> {
+        if !self.suspended
+            && let Some(bridge) = self.audio.as_ref()
+        {
+            bridge.pump(true)?;
+        }
+        Ok(())
     }
     pub(crate) fn close(self: Box<Self>) -> SessionResult<()> {
         // Cancel outstanding PCM writes and join the audio worker before

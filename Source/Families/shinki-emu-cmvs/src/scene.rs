@@ -1,9 +1,13 @@
 use crate::{CmvsArchive, CmvsPs2aVmState};
 use roukaku_media_core::{BlendMode, Extent2D, RectI, SceneCommand, TextureFrame, Transform2D};
+#[cfg(not(target_arch = "wasm32"))]
+use shinki_emu_sdk::gpu_scene::SceneOutput;
+#[cfg(target_arch = "wasm32")]
+mod cpu;
+#[cfg(target_arch = "wasm32")]
+use cpu::SceneOutput;
 use roukaku_platform::SceneFrame;
-use shinki_emu_sdk::{
-    CoreError, SceneTextureResidency, StageCanvas, TextureCache, gpu_scene::SceneOutput,
-};
+use shinki_emu_sdk::{CoreError, SceneTextureResidency, StageCanvas, TextureCache};
 use std::{collections::BTreeMap, num::NonZeroUsize};
 mod basic_geometry;
 #[cfg(test)]
@@ -88,6 +92,11 @@ pub struct CmvsScene {
 }
 
 impl CmvsScene {
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn new_cpu() -> Result<Self, CoreError> {
+        Self::with_output(SceneOutput::default())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn new(instance: &wgpu::Instance) -> Result<Self, CoreError> {
         // A masked family is first composed, raster-masked, then inserted into
         // another command stream. The hosted v1 compositor has no such pass.
