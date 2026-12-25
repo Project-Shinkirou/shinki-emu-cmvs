@@ -28,21 +28,23 @@ cargo test --locked -p shinki-emu-cmvs --lib audio::native_mp3::tests::
 
 ## CI packages
 
+[The producer entry point](.shinki/core-ci.py) runs engine checks and records the locked release build. The pinned CoreKit `core-ci.yml` provides platform tools, resolves dependencies and license notices, and validates the staged package against the runtime descriptor. Routine pull requests check Linux x64. Branch pushes do not start a release.
+
 [CI](.github/workflows/ci.yml) builds from this repository and a pinned CoreKit checkout. It resolves runtime and license dependencies from the Cargo build report, then stages and verifies each artifact before upload.
 
 | Output | Targets |
 | --- | --- |
 | Standalone ZIP, `core.json`, and `receipt.json` | Windows x64, Linux x64, macOS Intel and arm64, Android x64 and arm64 (API 28) |
 | Already-linked framework staging input with `origin.json` | iOS arm64 device, iOS arm64 and x64 simulators (minimum iOS 16) |
-| Local OpenHarmony HAP input | `aarch64-unknown-linux-ohos`, DevEco native SDK via `OHOS_SDK_NATIVE` |
+| OpenHarmony HAP composition input | `aarch64-unknown-linux-ohos`, DevEco native SDK via `OHOS_SDK_NATIVE` |
 
-Branch pushes and pull requests use version `0.0.0-ci.<run-number>`. To stage a release candidate, dispatch CI with an exact SemVer such as `0.1.0-rc.1`. The native ABI descriptor uses that build version, and the package records this repository's exact checkout commit. Outside release runs, private repositories upload verified CI artifacts; public uploads require license review and the `upload_reviewed_public_artifact` dispatch option.
+Pull requests use version `0.0.0-ci.<run-number>`. To stage a release candidate, dispatch CI with an exact SemVer such as `0.1.0-rc.1`. The native ABI descriptor uses that build version, and the package records this repository's exact checkout commit. Outside release runs, private repositories upload verified CI artifacts; public uploads require license review and the `upload_reviewed_public_artifact` dispatch option.
 
 ### Publish a standalone release
 
 1. Review redistribution and publish the required ShinkiEMU Manager release first.
 2. Tag a reviewed commit already on this repository's `main`. Use the exact product SemVer as the tag, for example `0.1.0-beta.1`, with no prefix. Reserve creation, updates, and deletion of these tags for release maintainers in the repository ruleset.
-3. CI builds version `<SemVer>` and publishes only the verified standalone ZIPs after all six standalone targets succeed. iOS and OpenHarmony composition inputs stay separate. If the build needs a retry, rerun all jobs for that tag run.
+3. CoreKit verifies the desktop, Android and Web ZIPs and the iOS and OpenHarmony composition archives before publishing. The host signs the assembled mobile packages. For transient runner failures, rerun only the failed jobs.
 
 ### Local OpenHarmony input
 

@@ -68,8 +68,8 @@ jobs:
               {"target":"x86_64-unknown-linux-gnu","runner":"ubuntu-24.04","mode":"standalone"},
               {"target":"x86_64-apple-darwin","runner":"macos-15-intel","mode":"standalone"},
               {"target":"aarch64-apple-darwin","runner":"macos-15","mode":"standalone"},
-              {"target":"aarch64-linux-android","runner":"ubuntu-24.04","mode":"standalone","android_abi":"arm64-v8a"},
-              {"target":"x86_64-linux-android","runner":"ubuntu-24.04","mode":"standalone","android_abi":"x86_64"},
+              {"target":"aarch64-linux-android","runner":"ubuntu-24.04","mode":"standalone"},
+              {"target":"x86_64-linux-android","runner":"ubuntu-24.04","mode":"standalone"},
               {"target":"aarch64-apple-ios","runner":"macos-15","mode":"signed-input"},
               {"target":"aarch64-apple-ios-sim","runner":"macos-15","mode":"signed-input"},
               {"target":"x86_64-apple-ios","runner":"macos-15-intel","mode":"signed-input"}
@@ -89,174 +89,21 @@ jobs:
       max-parallel: 2
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 360
-    env:
-      TARGET: ${{ matrix.target }}
-      MODE: ${{ matrix.mode }}
-      COREKIT_REV: 35f7db403eb294afccc65f199e60c99a5656f984
-      CORE_REPO: https://github.com/${{ github.repository }}
-      PLUGIN_ID: shinki.emu.cmvs
-      PRODUCER: shinki-emu-cmvs
-      LIBRARY_PACKAGE: shinki-emu-core-shinki-emu-cmvs
-      SHINKI_EMU_PRODUCT_SOURCE_COMMIT: ${{ github.sha }}
-      SHINKI_EMU_PRODUCT_VERSION: >-
-        ${{ case(github.event_name == 'workflow_dispatch', inputs.version,
-          needs.plan.outputs.version || format('0.0.0-ci.{0}', github.run_number)) }}
-      CARGO_INCREMENTAL: '0'
-      CARGO_TERM_COLOR: always
-    defaults:
-      run:
-        shell: bash
-        working-directory: core
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          path: core
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Require exact CoreKit revision
-        working-directory: .
-        run: '[[ "$COREKIT_REV" =~ ^[0-9a-f]{40}$ ]]'
-      - uses: actions/checkout@v7
-        with:
-          repository: Project-Shinkirou/ShinkiEMU-CoreKit
-          ref: ${{ env.COREKIT_REV }}
-          path: CoreKit
-          lfs: true
-          persist-credentials: false
-      - name: Install the current stable Rust toolchain
-        run: rustup update stable --no-self-update
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065b # v5.6.0
-        with:
-          python-version: '3.11'
-      - name: Check native build inputs
-        run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git -C ../CoreKit rev-parse HEAD)" = "$COREKIT_REV"
-          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/shinki-target" >> "$GITHUB_ENV"
-      - uses: ilammy/msvc-dev-cmd@v1
-        if: runner.os == 'Windows'
-        with:
-          arch: x64
-      - name: Select the MSVC tools in Git Bash
-        if: runner.os == 'Windows'
-        run: |
-          test -d "${WindowsSdkDir:?Windows SDK path not exported}"
-          test -d "${VCToolsRedistDir:?MSVC redistributable path not exported}/x64"
-          # Bash prepends Git's usr/bin, which also contains link.exe.
-          msvc_bin="$(cygpath -u "${VCToolsInstallDir:?MSVC tools path not exported}")/bin/Hostx64/x64"
-          test -x "$msvc_bin/link.exe"
-          startup="$(cygpath -u "$RUNNER_TEMP")/shinki-msvc-env.sh"
-          printf 'export PATH=%q:"$PATH"\n' "$msvc_bin" > "$startup"
-          printf 'BASH_ENV=%s\n' "$startup" >> "$GITHUB_ENV"
-      - uses: ilammy/setup-nasm@v1
-        if: runner.os != 'Linux'
-        with:
-          version: '3.02'
-      - name: Install desktop Linux prerequisites
-        if: matrix.target == 'x86_64-unknown-linux-gnu'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build pkg-config nasm yasm clang libclang-dev autoconf automake libtool libltdl-dev autoconf-archive gperf bison flex python3-jinja2 python3-venv libasound2-dev libudev-dev libfontconfig1-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev libvulkan-dev zip unzip
-      - name: Install pinned Android NDK and native tools
-        if: matrix.android_abi
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build pkg-config nasm yasm clang libclang-dev autoconf autoconf-archive automake libtool-bin python3-jinja2 patch zip unzip
-          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          set +o pipefail
-          yes | "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null
-          set -o pipefail
-          "$sdkmanager" --sdk_root="$ANDROID_HOME" 'ndk;30.0.16248370'
-          {
-            echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370"
-            echo "SHINKI_EMU_ANDROID_NATIVE_API=28"
-          } >> "$GITHUB_ENV"
-          cargo install cargo-ndk --version 4.1.2 --locked
-      - run: rustup target add "$TARGET"
-      - name: Check the release dependency graph for FFmpeg
-        run: |
-          graph="$(cargo tree --locked -p "$LIBRARY_PACKAGE" --target "$TARGET" --edges normal,build --prefix none)"
-          if grep -Eq '^(ffmpeg-next|ffmpeg-sys-next|shinki-emu-ffmpeg) ' <<< "$graph"; then
-            echo 'The release dependency graph contains FFmpeg.' >&2
-            exit 1
-          fi
-      - name: Build native CMVS
-        env:
-          ANDROID_ABI: ${{ matrix.android_abi }}
-        run: |
-          mkdir -p .work
-          args=(--locked --release --lib -p "$LIBRARY_PACKAGE" --target "$TARGET" --message-format=json-render-diagnostics)
-          if [[ -n "$ANDROID_ABI" ]]; then
-            cargo ndk-env --target "$TARGET" -P "$SHINKI_EMU_ANDROID_NATIVE_API" --json > .work/ndk-env.json
-            ndk_env=$(jq -er 'to_entries[] | "\(.key)=\(.value)"' .work/ndk-env.json)
-            # cargo-ndk includes target-specific keys such as AR_x86_64-linux-android.
-            mapfile -t ndk_vars <<< "$ndk_env"
-            clang=$(jq -er '.CLANG_PATH | select(type == "string" and length > 0)' .work/ndk-env.json)
-            env "${ndk_vars[@]}" CARGO_NDK_HOME="$ANDROID_NDK_HOME" \
-              _CARGO_NDK_LINK_CLANG="$clang" _CARGO_NDK_LINK_TARGET="--target=${TARGET}${SHINKI_EMU_ANDROID_NATIVE_API}" \
-              cargo build "${args[@]}" | tee .work/cargo.jsonl
-          elif [[ "$MODE" == signed-input ]]; then
-            IPHONEOS_DEPLOYMENT_TARGET=16.0 cargo rustc "${args[@]}" --crate-type cdylib -- -C 'link-arg=-Wl,-install_name,@rpath/shinki.emu.cmvs.framework/shinki.emu.cmvs' | tee .work/cargo.jsonl
-          elif [[ "$TARGET" == *-apple-darwin ]]; then
-            MACOSX_DEPLOYMENT_TARGET=13.0 cargo build "${args[@]}" | tee .work/cargo.jsonl
-          else
-            cargo build "${args[@]}" | tee .work/cargo.jsonl
-          fi
-      - name: Run portable CMVS regressions
-        if: matrix.mode == 'standalone' && !matrix.android_abi
-        run: |
-          cargo test --locked -p shinki-emu-cmvs --lib --target "$TARGET" audio::native_mp3::tests::
-          cargo test --locked -p shinki-emu-cmvs --lib --target "$TARGET" --features dynamic-plugin-export dynamic_initialize_installs_module_bridge_and_rejects_sink_replacement
-          cargo test --locked -p shinki-emu-cmvs --lib --target "$TARGET" cpz::tests::
-      - name: Resolve the library, runtime and license closure
-        run: |
-          cargo install cargo-about --locked --version 0.9.3 --features cli --bin cargo-about
-          cargo run --manifest-path ../CoreKit/Cargo.toml --locked -p shinki-emu-core-closure \
-            --target host-tuple --target-dir "$RUNNER_TEMP/shinki-core-closure" -- \
-            --source . --corekit ../CoreKit --producer "$PRODUCER" --library-package "$LIBRARY_PACKAGE" \
-            --plugin-id "$PLUGIN_ID" --target "$TARGET" --mode "$MODE" \
-            --cargo-messages .work/cargo.jsonl --output .work/closure.json
-      - name: Stage and verify the core artifact
-        working-directory: .
-        run: |
-          python -B CoreKit/tools/core-ci/stage_core.py \
-            --source core --repo "$CORE_REPO" --commit "$SHINKI_EMU_PRODUCT_SOURCE_COMMIT" \
-            --version "$SHINKI_EMU_PRODUCT_VERSION" --plugin-id "$PLUGIN_ID" \
-            --producer "$PRODUCER" --library-package "$LIBRARY_PACKAGE" --target "$TARGET" --mode "$MODE" \
-            --cargo-messages core/.work/cargo.jsonl --closure core/.work/closure.json --output core-artifact
-          python -B CoreKit/tools/core-ci/verify_core_asset.py core-artifact \
-            --plugin-id "$PLUGIN_ID" --target "$TARGET" --mode "$MODE"
-          python -B CoreKit/tools/core-ci/verify_product_runtime.py core-artifact --source core \
-            --plugin-id "$PLUGIN_ID" --target "$TARGET" --mode "$MODE"
-      - name: Package the iOS device release input
-        if: needs.plan.outputs.version != '' && matrix.target == 'aarch64-apple-ios'
-        working-directory: .
-        run: >
-          python -B CoreKit/tools/core-ci/archive_signed_input.py
-          --stage core-artifact --source core --target "$TARGET" --plugin-id "$PLUGIN_ID"
-          --producer "$PRODUCER" --library-package "$LIBRARY_PACKAGE"
-          --cargo-messages core/.work/cargo.jsonl --closure core/.work/closure.json --output mobile-zip
-      - uses: actions/upload-artifact@v7
-        if: needs.plan.outputs.version != '' && matrix.target == 'aarch64-apple-ios'
-        with:
-          name: standalone-shinki.emu.cmvs-aarch64-apple-ios
-          path: mobile-zip/
-          if-no-files-found: error
-          compression-level: 0
-          overwrite: true
-      - uses: actions/upload-artifact@v7
-        if: >-
-          (needs.plan.outputs.version != '' && matrix.mode == 'standalone') ||
-          (needs.plan.outputs.version == '' && (github.event.repository.private == true ||
-            (github.event_name == 'workflow_dispatch' && inputs.upload_reviewed_public_artifact == true)))
-        with:
-          name: ${{ matrix.mode }}-${{ env.PLUGIN_ID }}-${{ matrix.target }}
-          path: core-artifact/
-          if-no-files-found: error
-          compression-level: 0
-          overwrite: ${{ needs.plan.outputs.version != '' }}
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-ci.yml@f107fa1ccccabf008d3663fa5fe34641a5dbbbd8
+    with:
+      corekit-rev: f107fa1ccccabf008d3663fa5fe34641a5dbbbd8
+      platform-setup: true
+      verify-product-runtime: true
+      runner: ${{ matrix.runner }}
+      target: ${{ matrix.target }}
+      mode: ${{ matrix.mode }}
+      archive-signed-input: ${{ matrix.target == 'aarch64-apple-ios' && needs.plan.outputs.version != '' }}
+      plugin-id: shinki.emu.cmvs
+      producer: shinki-emu-cmvs
+      library-package: shinki-emu-core-shinki-emu-cmvs
+      timeout-minutes: 360
+      version: ${{ inputs.version || needs.plan.outputs.version || format('0.0.0-ci.{0}', github.run_number) }}
+      upload: ${{ (needs.plan.outputs.version != '' && (matrix.mode == 'standalone' || matrix.target == 'aarch64-apple-ios')) || (github.event_name == 'workflow_dispatch' && inputs.upload_reviewed_public_artifact) }}
 
   ohos:
     needs: plan
@@ -285,7 +132,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: Project-Shinkirou/ShinkiEMU-CoreKit
-          ref: c727bf162d479431254d859184dfad5d27778a6a
+          ref: f107fa1ccccabf008d3663fa5fe34641a5dbbbd8
           path: CoreKit
           lfs: true
           persist-credentials: false
@@ -331,9 +178,9 @@ jobs:
     permissions:
       contents: write
       actions: read
-    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-publish.yml@35f7db403eb294afccc65f199e60c99a5656f984
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-publish.yml@f107fa1ccccabf008d3663fa5fe34641a5dbbbd8
     with:
-      corekit-rev: 35f7db403eb294afccc65f199e60c99a5656f984
+      corekit-rev: f107fa1ccccabf008d3663fa5fe34641a5dbbbd8
       plugin-id: shinki.emu.cmvs
       targets: ${{ needs.plan.outputs.targets }}
-      artifact-pattern: standalone-shinki.emu.cmvs-*
+      artifact-pattern: '*-shinki.emu.cmvs-*'
