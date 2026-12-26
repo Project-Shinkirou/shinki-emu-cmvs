@@ -63,6 +63,16 @@ pub(crate) fn cmvs_descriptor() -> RuntimeDescriptor {
                 CMVS_PROFILE_FILE,
             ),
             field("entry_script", "Entry PS2A script", "start.ps3"),
+            #[cfg(not(target_env = "ohos"))]
+            ConfigField {
+                id: "headless_audio_device".into(),
+                label: "Headless audio device".into(),
+                group: "Headless".into(),
+                kind: ConfigKind::Enum {
+                    choices: vec!["native".into(), "nullaudiodevice".into()],
+                },
+                default: ConfigValue::Enum("native".into()),
+            },
         ],
     }
 }
@@ -149,6 +159,11 @@ impl CmvsProvider {
             self.gpu_instance
                 .as_ref()
                 .expect("GPU instance initialized"),
+            #[cfg(not(target_env = "ohos"))]
+            values.iter().any(|entry| {
+                entry.id == "headless_audio_device"
+                    && matches!(&entry.value, ConfigValue::Enum(device) if device == "nullaudiodevice")
+            }),
         )?;
         Ok(session)
     }

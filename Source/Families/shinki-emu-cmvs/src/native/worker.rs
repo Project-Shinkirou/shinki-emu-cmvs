@@ -8,6 +8,8 @@ pub(super) struct Launch {
     pub path: String,
     pub configuration: Vec<shinki_emu_sdk::runtime::ConfigEntry>,
     pub window: abi::WindowState,
+    pub extent: abi::Extent,
+    pub gpu: Option<shinki_emu_sdk::gpu_scene::GpuSceneHost>,
 }
 pub(super) fn run(
     graphics_owner: owner::GraphicsOwner,
@@ -16,16 +18,21 @@ pub(super) fn run(
     commands: Receiver<Command>,
     ready: &SyncSender<Result<Arc<Shared>, Failure>>,
 ) -> Result<(), Failure> {
-    let window = WindowState {
+    let mut window = WindowState {
         width: launch.window.drawable_width,
         height: launch.window.drawable_height,
         focused: launch.window.focused != 0,
         visible: launch.window.suspended == 0,
     };
-    let session = graphics_owner
+    if launch.extent != abi::Extent::default() {
+        window.width = launch.extent.width;
+        window.height = launch.extent.height;
+    }
+    let mut session = graphics_owner
         .lock()
         .map_err(|_| invalid(abi::PANICKED))?
         .open(&launch.path, &launch.configuration, window)?;
+    session.attach_display(launch.gpu)?;
     serve(
         session,
         launch.window.suspended != 0,
@@ -76,6 +83,7 @@ pub(super) fn serve(
     let shared = Arc::new(Shared {
         services: services.clone(),
         cancellation: session.cancellation(),
+        hosted: session.is_hosted(),
         frame: Mutex::new(Published {
             info,
             pixels,
@@ -153,7 +161,14 @@ fn pump(
     let mut window_sequence = 0u64;
     while let Some(tick) = pump.next_tick(|| shared.is_cancelled()) {
         let command = tick.command;
-        let elapsed = tick.elapsed_ns;
+        // A newly registered texture can spend seconds in the host filter.
+        // Never turn that stall into hundreds of additional GPU presents.
+        // Bound catch-up to two VM ticks without dropping any input events.
+        let elapsed = if shared.hosted {
+            tick.elapsed_ns.min(2_000_000_000 / 60)
+        } else {
+            tick.elapsed_ns
+        };
         let response = match command {
             Some(Command::Control(control)) => {
                 paused = control == abi::CONTROL_PAUSE;
@@ -216,6 +231,12 @@ fn pump(
         } else {
             abi::SESSION_RUNNING
         };
+        if shared.hosted {
+            if finished {
+                shared.services.invalidate();
+            }
+            continue;
+        }
         let (_, pixels) = session.native_frame()?;
         let mut frame = shared.frame.lock().map_err(|_| invalid(abi::PANICKED))?;
         if pixels.allocation_ptr() != frame.pixels.allocation_ptr()

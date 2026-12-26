@@ -16,6 +16,8 @@ mod basic_geometry_tests;
 mod camera_transition_tests;
 mod channel_images;
 mod cmv;
+#[cfg(not(target_arch = "wasm32"))]
+mod hosted;
 mod image_filter;
 mod image_owner;
 #[cfg(test)]
@@ -66,6 +68,8 @@ struct DrawMapping {
 /// Core-owned GPU composition of the recovered parent/child texture stage.
 pub struct CmvsScene {
     output: SceneOutput,
+    #[cfg(not(target_arch = "wasm32"))]
+    hosted: Option<hosted::Display>,
     textures: TextureCache,
     texture_residency: SceneTextureResidency,
     bindings: BTreeMap<CmvsTextureSlot, String>,
@@ -108,6 +112,8 @@ impl CmvsScene {
     fn with_output(output: SceneOutput) -> Result<Self, CoreError> {
         Ok(Self {
             output,
+            #[cfg(not(target_arch = "wasm32"))]
+            hosted: None,
             textures: TextureCache::new(NonZeroUsize::new(512).unwrap(), 1024 * 1024 * 1024, 16384)
                 .map_err(|_| error("SHINKI_EMU_CMVS_TEXTURE_BUDGET"))?,
             texture_residency: SceneTextureResidency::default(),
@@ -140,6 +146,10 @@ impl CmvsScene {
             .rebuild()
             .map_err(|cause| CoreError::invalid("SHINKI_EMU_CMVS_GPU_CREATE", cause.to_string()))?;
         let mut candidate = Self::with_output(output)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(display) = &self.hosted {
+            candidate.hosted = Some(display.restore_candidate()?);
+        }
         candidate.text = self.text.native_restore_context()?;
         // Native load retains the live stage. Font cells are rebuilt before
         // the candidate's first draw and need its logical width immediately.
@@ -250,7 +260,8 @@ impl CmvsScene {
             let added = commands.len() - overlays;
             commands.rotate_right(added);
         }
-        self.draw_mapped(mapping, commands)
+        self.draw_mapped(mapping, commands, false)?
+            .ok_or_else(|| error("SHINKI_EMU_CMVS_OVERLAY"))
     }
 
     pub(crate) fn clear_parent_image(&mut self, parent: u8) {
@@ -657,7 +668,7 @@ impl CmvsScene {
             // Native 412800 creates a decoded-size quad at the origin.
             append_movie(&mut commands, vm, movie, stage_width)?;
         }
-        self.draw_mapped(mapping, commands).map(Some)
+        self.draw_mapped(mapping, commands, true)
     }
 
     pub(crate) fn native_pointer(
@@ -722,14 +733,16 @@ impl CmvsScene {
         height: u32,
         commands: Vec<SceneCommand>,
     ) -> Result<TextureFrame, CoreError> {
-        self.draw_mapped(self.draw_mapping(width, height, None)?, commands)
+        self.draw_mapped(self.draw_mapping(width, height, None)?, commands, false)?
+            .ok_or_else(|| error("SHINKI_EMU_CMVS_INTERMEDIATE"))
     }
 
     fn draw_mapped(
         &mut self,
         mapping: DrawMapping,
         mut commands: Vec<SceneCommand>,
-    ) -> Result<TextureFrame, CoreError> {
+        _present: bool,
+    ) -> Result<Option<TextureFrame>, CoreError> {
         let sequence = self
             .sequence
             .checked_add(1)
@@ -792,32 +805,39 @@ impl CmvsScene {
         });
         mapped.push(SceneCommand::PopClip);
         let raster = canvas.raster();
+        let frame = SceneFrame {
+            sequence,
+            width: raster.width,
+            height: raster.height,
+            clear_rgba: [0, 0, 0, 255],
+            commands: mapped,
+            semantics: None,
+        };
+        let extent = shinki_emu_abi::Extent {
+            width: logical.width,
+            height: logical.height,
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let output = if let Some(display) = &mut self.hosted {
+            display.draw(&mut self.output, frame, extent, canvas, _present)?
+        } else {
+            self.output
+                .submit(&frame, extent)
+                .map_err(hosted::gpu_error)?
+        };
+        #[cfg(target_arch = "wasm32")]
         let output = self
             .output
-            .submit(
-                &SceneFrame {
-                    sequence,
-                    width: raster.width,
-                    height: raster.height,
-                    clear_rgba: [0, 0, 0, 255],
-                    commands: mapped,
-                    semantics: None,
-                },
-                shinki_emu_abi::Extent {
-                    width: logical.width,
-                    height: logical.height,
-                },
-            )
-            .map_err(|cause| CoreError::invalid("SHINKI_EMU_CMVS_GPU_RENDER", cause.to_string()))?
-            .expect("CMVS masked intermediate passes require offscreen pixels");
+            .submit(&frame, extent)
+            .map_err(|cause| CoreError::invalid("SHINKI_EMU_CMVS_GPU_RENDER", cause.to_string()))?;
         self.sequence = sequence;
         self.logical = Some(logical);
         self.canvas = Some(canvas);
-        Ok(TextureFrame {
+        Ok(output.map(|pixels| TextureFrame {
             width: raster.width,
             height: raster.height,
-            rgba8: output.into(),
-        })
+            rgba8: pixels.into(),
+        }))
     }
 }
 

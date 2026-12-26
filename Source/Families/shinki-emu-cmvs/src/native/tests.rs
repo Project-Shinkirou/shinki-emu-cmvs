@@ -269,3 +269,90 @@ fn dynamic_initialize_installs_module_bridge_and_rejects_sink_replacement() {
         abi::OK
     );
 }
+
+#[test]
+fn hosted_render_extent_and_pointer_geometry() {
+    let desc = config::descriptor();
+    unsafe { desc.validate() }.unwrap();
+    #[cfg(not(target_env = "ohos"))]
+    {
+        let fields = unsafe {
+            abi::borrowed_array(
+                desc.configuration,
+                desc.configuration_count,
+                abi::MAX_CONFIG_FIELDS,
+            )
+        }
+        .unwrap();
+        unsafe { abi::validate_config(fields, &[]) }.unwrap();
+        let field = fields
+            .iter()
+            .find(|f| unsafe { f.id.text(256) } == Ok("headless_audio_device"))
+            .unwrap();
+        assert_eq!(field.flags & abi::CONFIG_FLAG_FILE_PATH, 0);
+        assert_eq!(unsafe { field.default_value.text.text(256) }, Ok("native"));
+    }
+    let support = |id| unsafe { desc.supports(id, 1) }.unwrap();
+    assert!(support(abi::CAP_CPU_SURFACE));
+    assert!(support(abi::CAP_RENDER_EXTENT));
+    assert!(support(abi::GPU_SCENE_SERVICE));
+    assert!(support(abi::ASSET_UPSCALE_SERVICE));
+    let requested = abi::Extent {
+        width: 3840,
+        height: 2160,
+    };
+    desc.render.validate_request(true, requested).unwrap();
+    assert!(
+        desc.render
+            .validate_request(
+                true,
+                abi::Extent {
+                    width: 0,
+                    height: 2160
+                }
+            )
+            .is_err()
+    );
+
+    use roukaku_media_core::Extent2D;
+    let canvas =
+        shinki_emu_sdk::StageCanvas::new(Extent2D::new(800, 600), Extent2D::new(3840, 2160))
+            .unwrap();
+    let services = shinki_emu_sdk::native::ServiceContext {
+        session: 7,
+        epoch: std::sync::atomic::AtomicU64::new(1),
+        cancelled: AtomicBool::new(false),
+        waiting: AtomicBool::new(false),
+        text: None,
+        window: None,
+        host_cancel: None,
+    };
+    let mut event: abi::InputEvent = unsafe { std::mem::zeroed() };
+    event.displayed = abi::FrameIdentity {
+        session_epoch: 7,
+        output_epoch: 1,
+        generation: 1,
+    };
+    event.kind = abi::INPUT_POINTER_MOVE;
+    event.x = 1920.;
+    event.y = 1080.;
+    let translate = |event| {
+        unsafe { shinki_emu_sdk::native_input::translate(&services, &canvas, &[event]) }.unwrap()
+    };
+    assert!(
+        matches!(translate(event).as_slice(), [RuntimeEvent::PointerMove { x, y }]
+        if (*x - 400.).abs()<0.001 && (*y - 300.).abs()<0.001)
+    );
+    event.kind = abi::INPUT_POINTER_BUTTON;
+    event.button = abi::BUTTON_PRIMARY;
+    event.pressed = 1;
+    for x in [0., 479., 3361., 3839.] {
+        event.x = x;
+        assert!(translate(event).is_empty());
+    }
+    event.pressed = 0;
+    assert!(matches!(
+        translate(event).as_slice(),
+        [RuntimeEvent::PointerButton { .. }]
+    ));
+}

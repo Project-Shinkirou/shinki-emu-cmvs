@@ -232,7 +232,16 @@ impl CmvsScene {
                 .reload_generation
                 .checked_add(1)
                 .ok_or_else(|| error("SHINKI_EMU_CMVS_TEXTURE_GENERATION"))?;
-            let id = format!("cmvs.surface.{}", self.reload_generation);
+            // Only immutable artwork participates in per-asset upscaling.
+            // A CMV or per-frame image filter must not enter the SR cache.
+            let kind = if self.dynamic_images.contains_key(&provider)
+                || self.filtered_images.contains_key(&provider)
+            {
+                "dynamic"
+            } else {
+                "surface"
+            };
+            let id = format!("cmvs.{kind}.{}", self.reload_generation);
             commands.push(SceneCommand::UploadTexture {
                 resource_id: id.clone(),
                 frame: frame.clone(),

@@ -175,6 +175,7 @@ struct Shared {
     cancellation: crate::session::Cancellation,
     canvas: shinki_emu_sdk::StageCanvas,
     frame: Mutex<Published>,
+    hosted: bool,
     state: Mutex<abi::SessionState>,
     leases: Arc<AtomicUsize>,
 }
@@ -256,13 +257,18 @@ unsafe extern "C" fn open(
         }
         #[cfg(all(target_os = "android", feature = "dynamic-plugin-export"))]
         shinki_emu_sdk::android_audio::require_context()?;
-        config::render_extent(request)?;
+        let extent = config::render_extent(request)?;
+        // SAFETY: the host GPU service is valid until the native worker joins.
+        let gpu = unsafe { shinki_emu_sdk::gpu_scene::GpuSceneHost::from_request(request) }
+            .map_err(invalid)?;
         let launch = worker::Launch {
             path: unsafe { request.game_path.text(32768) }
                 .map_err(invalid)?
                 .to_owned(),
             configuration: unsafe { config::entries(request) }?,
             window: request.window,
+            extent,
+            gpu,
         };
         let graphics_owner = unsafe { owner::borrow(request.module_owner) }?;
         let (commands, receiver) = sync_channel(64);
@@ -442,7 +448,12 @@ unsafe extern "C" fn frame(
         let identity = abi::FrameIdentity {
             session_epoch: handle.shared.services.session,
             output_epoch: 1,
-            generation: published.generation,
+            // A hosted target owns presentation, including native raster fallback.
+            generation: if handle.shared.hosted {
+                0
+            } else {
+                published.generation
+            },
         };
         let result = abi::FrameSurface::snapshot(
             after,

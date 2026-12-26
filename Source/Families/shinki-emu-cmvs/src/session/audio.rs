@@ -417,9 +417,13 @@ impl Output for Arc<OhosAudioOutput> {
 
 impl AudioBridge {
     #[cfg(not(any(target_env = "ohos", target_arch = "wasm32")))]
-    pub(super) fn new() -> SessionResult<Self> {
-        Self::start(|wake| {
-            let output = NativeAudioOutput::open_bounded_with_wake(DEVICE_STALL_TIMEOUT, wake)?;
+    pub(super) fn new(null_audio: bool) -> SessionResult<Self> {
+        Self::start(move |wake| {
+            let output = if null_audio {
+                NativeAudioOutput::open_null()?
+            } else {
+                NativeAudioOutput::open_bounded_with_wake(DEVICE_STALL_TIMEOUT, wake)?
+            };
             let clock: streams::progress::PlaybackClock = Arc::new(output.progress_reader());
             Ok((output, clock))
         })

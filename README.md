@@ -1,6 +1,6 @@
 # Shinki CMVS
 
-First-party CMVS/PS2A engine with the ShinkiEMU C ABI v3 (`shinki.emu.cmvs`). The dynamic entry exports `shinki_emu_query`; static hosts call `cmvs_query`. See the [engine notes](Source/Families/shinki-emu-cmvs/README.md), [formats and behavior](docs/en/cores/shinki-emu-cmvs.md), and [source origins](ORIGINS.md).
+First-party CMVS/PS2A engine with the ShinkiEMU C ABI v4 (`shinki.emu.cmvs`). The dynamic entry exports `shinki_emu_query`; static hosts call `cmvs_query`. See the [engine notes](Source/Families/shinki-emu-cmvs/README.md), [formats and behavior](docs/en/cores/shinki-emu-cmvs.md), and [source origins](ORIGINS.md).
 
 ## Screenshots
 

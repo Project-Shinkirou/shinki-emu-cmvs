@@ -97,6 +97,7 @@ impl CmvsSession {
         window: WindowState,
         lease: Lease,
         #[cfg(not(target_arch = "wasm32"))] gpu_instance: &wgpu::Instance,
+        #[cfg(not(target_env = "ohos"))] null_audio: bool,
     ) -> SessionResult<Self> {
         Self::new_with_audio(
             archive,
@@ -105,6 +106,9 @@ impl CmvsSession {
             window,
             lease,
             gpu_instance,
+            #[cfg(not(target_env = "ohos"))]
+            || audio::AudioBridge::new(null_audio),
+            #[cfg(target_env = "ohos")]
             audio::AudioBridge::new,
         )
     }
@@ -931,8 +935,15 @@ impl CmvsSession {
                 let width = self.vm.interpreter_words.get(&10296).copied().unwrap_or(0);
                 let height = self.vm.interpreter_words.get(&10300).copied().unwrap_or(0);
                 if width > 0 && height > 0 && width <= 4096 && height <= 4096 {
+                    // Only explicit save previews require pixels of a hosted scene.
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let captured = self.scene.capture_hosted().map_err(core)?;
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let pixels = captured.as_deref().unwrap_or(self.frame.rgba8.as_ref());
+                    #[cfg(target_arch = "wasm32")]
+                    let pixels = self.frame.rgba8.as_ref();
                     self.vm.save_snapshot = Some(build_save_snapshot_bmp(
-                        self.frame.rgba8.as_ref(),
+                        pixels,
                         self.frame.width,
                         self.frame.height,
                         width,
@@ -1770,6 +1781,19 @@ impl CmvsSession {
     }
 }
 impl CmvsSession {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn attach_display(
+        &mut self,
+        host: Option<shinki_emu_sdk::gpu_scene::GpuSceneHost>,
+    ) -> SessionResult<()> {
+        self.scene.attach_display(host, &self.frame).map_err(core)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn is_hosted(&self) -> bool {
+        self.scene.is_hosted()
+    }
+
     pub(crate) fn native_frame(
         &self,
     ) -> SessionResult<(FrameInfo, roukaku_media_core::OwnedPixelBuffer)> {

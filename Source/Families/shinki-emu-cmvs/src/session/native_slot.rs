@@ -385,6 +385,8 @@ impl CmvsSession {
         self.scene = prepared.scene;
         self.cmv_players = prepared.cmv_players;
         self.frame = prepared.frame;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.scene.activate_display(&self.frame).map_err(core)?;
         self.selected = prepared.selected;
         self.last_loaded_parent = self.selected.and_then(|slot| match slot {
             CmvsTextureSlot::Parent(parent) | CmvsTextureSlot::Child { parent, .. } => Some(parent),

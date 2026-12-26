@@ -11,7 +11,28 @@ struct Schema {
 // All pointers refer to immutable module-lifetime allocations built once.
 unsafe impl Send for Schema {}
 unsafe impl Sync for Schema {}
-const CAPABILITIES: abi::BehaviorQuery = abi::behaviors!(abi::CAP_CPU_SURFACE => 1);
+const CAPABILITIES: abi::BehaviorQuery = abi::behaviors!(
+    abi::CAP_CPU_SURFACE => 1,
+    abi::CAP_RENDER_EXTENT => 1,
+    abi::GPU_SCENE_SERVICE => 1,
+    abi::ASSET_UPSCALE_SERVICE => 1,
+);
+const RENDER: abi::RenderExtentSupport = abi::RenderExtentSupport {
+    min: abi::Extent {
+        width: 1,
+        height: 1,
+    },
+    max: abi::Extent {
+        width: 5120,
+        height: 5120,
+    },
+    default: abi::Extent {
+        width: 0,
+        height: 0,
+    },
+    flags: abi::RENDER_PRESERVE_ASPECT,
+    reserved: 0,
+};
 static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
     let source = crate::family::cmvs_descriptor().configuration;
     let mut all_choices = Vec::new();
@@ -27,7 +48,12 @@ static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
             number_min: 0.0,
             number_max: 0.0,
             max_bytes: 0,
-            flags: abi::CONFIG_FLAG_FILE_PATH | abi::CONFIG_FLAG_GAME_RELATIVE,
+            flags: match field.kind {
+                runtime::ConfigKind::String { .. } => {
+                    abi::CONFIG_FLAG_FILE_PATH | abi::CONFIG_FLAG_GAME_RELATIVE
+                }
+                _ => abi::CONFIG_FLAG_ADVANCED,
+            },
             choices: std::ptr::null(),
             choice_count: 0,
             description: abi::Bytes::EMPTY,
@@ -74,7 +100,7 @@ static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
             configuration_count: fields.len(),
             display_name: bytes("Shinki CMVS"),
             family_name: bytes("CMVS"),
-            render: abi::RenderExtentSupport::default(),
+            render: RENDER,
         },
         _source: source,
         _fields: fields,
@@ -86,8 +112,8 @@ pub(super) fn descriptor() -> abi::Descriptor {
     SCHEMA.descriptor
 }
 pub(super) fn render_extent(request: &abi::OpenRequest) -> Result<abi::Extent, Failure> {
-    abi::RenderExtentSupport::default()
-        .validate_request(false, request.render_extent)
+    RENDER
+        .validate_request(true, request.render_extent)
         .map_err(|status| {
             Failure::new(
                 status,
