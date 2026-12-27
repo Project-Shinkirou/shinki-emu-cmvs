@@ -146,13 +146,28 @@ impl CmvsArchive {
     }
 
     pub(super) fn resource_bytes(&self, uri: &str) -> Result<OwnedByteBuffer, CoreError> {
-        if let Some(path) = self.native_file(uri)? {
+        self.resource_from(uri, Sources::default())
+    }
+
+    pub(super) fn resource_from(
+        &self,
+        uri: &str,
+        sources: Sources<'_>,
+    ) -> Result<OwnedByteBuffer, CoreError> {
+        if sources.0.is_none()
+            && let Some(path) = self.native_file(uri)?
+        {
             return Ok(read_native_range(&path, 0, native_size(&path)?)?.into());
         }
         if let Some(role) = self.loose_role_from_uri(uri) {
             let source = &self.loose[&role];
-            return Ok(self.read_loose_range(source, 0, source.byte_size)?.into());
+            return Ok(self
+                .read_loose_from(source, 0, source.byte_size, sources)?
+                .into());
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        return Ok(self.decode_entry_from(self.entry(uri)?, sources)?.0);
+        #[cfg(target_arch = "wasm32")]
         Ok(self.decode_entry(self.entry(uri)?)?.0)
     }
 }

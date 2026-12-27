@@ -58,6 +58,13 @@ static API: abi::CoreApi = abi::CoreApi {
     state: Some(state),
     cancel: Some(cancel),
     close: Some(close),
+    #[cfg(not(target_arch = "wasm32"))]
+    extension: Some(shinki_emu_sdk::vfs_extension!(
+        crate::archive::browser::mount,
+        extension,
+        crate::archive::browser::mount_tree
+    )),
+    #[cfg(target_arch = "wasm32")]
     extension: Some(extension),
 };
 /// Static registry entry, identical to the dynamic query protocol.

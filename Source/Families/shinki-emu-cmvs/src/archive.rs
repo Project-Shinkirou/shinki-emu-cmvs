@@ -1,4 +1,6 @@
 mod access;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod browser;
 mod custom_glyph;
 mod mount;
 pub(crate) mod native;
@@ -83,6 +85,7 @@ pub struct CmvsArchive {
 }
 
 struct CmvsPbImageResolver<'a> {
+    sources: Sources<'a>,
     vfs: &'a CmvsArchive,
     parent_uri: &'a str,
     chain: Vec<String>,
@@ -91,7 +94,8 @@ struct CmvsPbImageResolver<'a> {
 impl PbImageResolver for CmvsPbImageResolver<'_> {
     fn resolve_pb3_base(&self, reference: &str) -> Result<PbDecodedImage, CoreError> {
         let uri = resolve_pb3_base_uri(&self.vfs.prefix, self.parent_uri, reference)?;
-        self.vfs.decode_pb3_image(&uri, self.chain.clone())
+        self.vfs
+            .decode_pb3_image(&uri, self.chain.clone(), self.sources)
     }
 }
 
@@ -118,8 +122,20 @@ impl CmvsArchive {
         offset: u64,
         length: u64,
     ) -> Result<Vec<u8>, CoreError> {
-        verify_loose_stamp(source)?;
-        let mut file = File::open(&source.path).map_err(|_| {
+        self.read_loose_from(source, offset, length, Sources::default())
+    }
+
+    fn read_loose_from(
+        &self,
+        source: &LooseSource,
+        offset: u64,
+        length: u64,
+        sources: Sources<'_>,
+    ) -> Result<Vec<u8>, CoreError> {
+        if sources.0.is_none() {
+            verify_loose_stamp(source)?;
+        }
+        let mut file = sources.open(&source.path).map_err(|_| {
             invalid(
                 "SHINKI_EMU_CMVS_LOOSE_IO",
                 "CMVS loose resource could not be opened",
@@ -144,7 +160,9 @@ impl CmvsArchive {
                 "CMVS loose resource was truncated",
             )
         })?;
-        verify_loose_stamp(source)?;
+        if sources.0.is_none() {
+            verify_loose_stamp(source)?;
+        }
         Ok(bytes)
     }
 
@@ -152,12 +170,16 @@ impl CmvsArchive {
     /// keeps its base-image resolution inside the host-owned VFS; PB2 has no
     /// documented cross-entry dependency in the supported reference variants.
     pub fn decode_pb_image(&self, uri: &str) -> Result<PbDecodedImage, CoreError> {
+        self.decode_pb_from(uri, Sources::default())
+    }
+
+    fn decode_pb_from(&self, uri: &str, sources: Sources<'_>) -> Result<PbDecodedImage, CoreError> {
         validate_archive_uri(&self.prefix, uri)?;
-        let source = self.resource_bytes(uri)?;
+        let source = self.resource_from(uri, sources)?;
         if source.starts_with(crate::PB2_MAGIC) {
             return decode_pb2_image(&source);
         }
-        self.decode_pb3_image(uri, Vec::new())
+        self.decode_pb3_image(uri, Vec::new(), sources)
     }
 
     pub(crate) fn native_image_info(&self, uri: &str) -> Result<[u32; 3], CoreError> {
@@ -188,6 +210,7 @@ impl CmvsArchive {
         &self,
         uri: &str,
         mut chain: Vec<String>,
+        sources: Sources<'_>,
     ) -> Result<PbDecodedImage, CoreError> {
         validate_archive_uri(&self.prefix, uri)?;
         if chain.len() >= MAX_PB3_IMAGE_CHAIN || chain.iter().any(|candidate| candidate == uri) {
@@ -196,7 +219,7 @@ impl CmvsArchive {
                 "CMVS PB3 base-image dependency is cyclic or exceeds its depth budget",
             ));
         }
-        let source = self.resource_bytes(uri)?;
+        let source = self.resource_from(uri, sources)?;
         let metadata = parse_pb3_metadata(&source)?;
         chain.push(uri.into());
         match metadata.image_type {
@@ -206,6 +229,7 @@ impl CmvsArchive {
             6 => decode_pb3_type6(
                 &source,
                 &CmvsPbImageResolver {
+                    sources,
                     vfs: self,
                     parent_uri: uri,
                     chain,
@@ -230,8 +254,19 @@ fn decode_entry(&self,_:&MountedEntry)->Result<(OwnedByteBuffer,bool),CoreError>
 }
 #[cfg(not(target_arch="wasm32"))]
     fn decode_entry(&self, entry: &MountedEntry) -> Result<(OwnedByteBuffer, bool), CoreError> {
+        self.decode_entry_from(entry, Sources::default())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn decode_entry_from(
+        &self,
+        entry: &MountedEntry,
+        sources: Sources<'_>,
+    ) -> Result<(OwnedByteBuffer, bool), CoreError> {
         let archive = &self.archives[entry.archive];
-        verify_archive_stamp(archive)?;
+        if sources.0.is_none() {
+            verify_archive_stamp(archive)?;
+        }
         let ephemeral = entry.descriptor.stored_size < EPHEMERAL_ENTRY_LIMIT_BYTES;
         if ephemeral {
             let resident = self.ephemeral_entry.lock().map_err(|_| {
@@ -246,7 +281,7 @@ fn decode_entry(&self,_:&MountedEntry)->Result<(OwnedByteBuffer,bool),CoreError>
                 return Ok((bytes.clone(), true));
             }
         }
-        let mut source = File::open(&archive.path).map_err(|_| {
+        let mut source = sources.open(&archive.path).map_err(|_| {
             invalid(
                 "SHINKI_EMU_CMVS_SOURCE_IO",
                 "CMVS archive source could not be opened",
@@ -268,7 +303,9 @@ fn decode_entry(&self,_:&MountedEntry)->Result<(OwnedByteBuffer,bool),CoreError>
                 "CMVS entry source was truncated",
             )
         })?;
-        verify_archive_stamp(archive)?;
+        if sources.0.is_none() {
+            verify_archive_stamp(archive)?;
+        }
         decrypt_cpz5_entry(&archive.header, &entry.descriptor, &mut bytes, &self.scheme)?;
         let bytes = OwnedByteBuffer::from(bytes);
         if ephemeral {

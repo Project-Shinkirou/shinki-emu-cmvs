@@ -16,7 +16,7 @@ dynamic-plugin-export = []
 roukaku-legacy-media = { git = "https://github.com/Project-Shinkirou/RoukakuEngine", rev = "0ab1e4b5dbee880bc13bc37de6c20844b2688534" }
 shinki-emu-abi = { workspace = true, features = ["diagnostic-bridge"] }
 roukaku-byte-source = { workspace = true }
-shinki-emu-sdk = { workspace = true, features = ["archive", "cache", "image", "audio", "text", "runtime"] }
+shinki-emu-sdk = { workspace = true, features = ["vfs", "archive", "cache", "image", "audio", "text", "runtime"] }
 roukaku-text = { workspace = true }
 fontdb.workspace = true
 configparser = "=3.3.0"

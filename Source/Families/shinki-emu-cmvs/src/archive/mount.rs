@@ -7,6 +7,22 @@ impl CmvsArchive {
         configured_loose: Vec<(String, PathBuf)>,
         scheme: CmvsSchemeProfile,
     ) -> Result<Self, CoreError> {
+        Self::mount_from(
+            prefix,
+            configured_archives,
+            configured_loose,
+            scheme,
+            Sources::default(),
+        )
+    }
+
+    pub(super) fn mount_from(
+        prefix: String,
+        configured_archives: Vec<(String, PathBuf)>,
+        configured_loose: Vec<(String, PathBuf)>,
+        scheme: CmvsSchemeProfile,
+        sources: Sources<'_>,
+    ) -> Result<Self, CoreError> {
         scheme
             .validate()
             .map_err(|code| invalid(code, "CMVS scheme is invalid"))?;
@@ -40,23 +56,18 @@ impl CmvsArchive {
         let mut entries = BTreeMap::new();
         let mut entry_ids = BTreeSet::new();
         for (role, path) in configured_archives {
-            let metadata = std::fs::metadata(&path).map_err(|_| {
-                invalid(
-                    "SHINKI_EMU_CMVS_ARCHIVE_SOURCE",
-                    "CMVS archive source is unavailable",
-                )
-            })?;
-            if metadata.len() == 0 {
+            let stamp = sources.stamp(&path)?;
+            if stamp.byte_size == 0 {
                 return Err(invalid(
                     "SHINKI_EMU_CMVS_ARCHIVE_EMPTY",
                     "CMVS declared archive source is empty",
                 ));
             }
-            let (header, index) = read_index(&path, metadata.len())?;
+            let (header, index) = read_index(sources, &path, stamp.byte_size)?;
             tracing::debug!(
                 event = "cmvs.archive.mount.begin",
                 archive_index = archives.len(),
-                source_bytes = metadata.len()
+                source_bytes = stamp.byte_size
             );
             if header.version != CmvsCpzVersion::Cpz5 {
                 return Err(invalid(
@@ -84,7 +95,7 @@ impl CmvsArchive {
                     .ok_or_else(|| {
                         invalid("SHINKI_EMU_CMVS_ENTRY_RANGE", "CMVS entry range overflowed")
                     })?;
-                if end > metadata.len() {
+                if end > stamp.byte_size {
                     return Err(invalid(
                         "SHINKI_EMU_CMVS_ENTRY_RANGE",
                         "CMVS entry range exceeds its source archive",
@@ -119,10 +130,12 @@ impl CmvsArchive {
             let mounted = ArchiveFile {
                 role,
                 path,
-                source_stamp: source_stamp(&metadata)?,
+                source_stamp: stamp,
                 header,
             };
-            verify_archive_stamp(&mounted)?;
+            if sources.0.is_none() {
+                verify_archive_stamp(&mounted)?;
+            }
             archives.push(mounted);
         }
         let mut loose = BTreeMap::new();
@@ -133,13 +146,8 @@ impl CmvsArchive {
                     "CMVS loose resource set exceeds the bounded role budget",
                 ));
             }
-            let metadata = std::fs::metadata(&path).map_err(|_| {
-                invalid(
-                    "SHINKI_EMU_CMVS_LOOSE_SOURCE",
-                    "CMVS loose resource source is unavailable",
-                )
-            })?;
-            if metadata.len() == 0 || metadata.len() > MAX_ENTRY_BYTES {
+            let stamp = sources.stamp(&path)?;
+            if stamp.byte_size == 0 || stamp.byte_size > MAX_ENTRY_BYTES {
                 return Err(invalid(
                     "SHINKI_EMU_CMVS_LOOSE_SIZE",
                     "CMVS loose resource is empty or exceeds the bounded VFS policy",
@@ -160,8 +168,8 @@ impl CmvsArchive {
                 role,
                 LooseSource {
                     path,
-                    byte_size: metadata.len(),
-                    source_stamp: source_stamp(&metadata)?,
+                    byte_size: stamp.byte_size,
+                    source_stamp: stamp,
                 },
             );
         }
