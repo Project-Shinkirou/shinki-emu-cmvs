@@ -89,9 +89,9 @@ jobs:
       max-parallel: 2
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-ci.yml@f107fa1ccccabf008d3663fa5fe34641a5dbbbd8
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-ci.yml@91fd68a72d7d2c2f30826a986572f6d21a23a401
     with:
-      corekit-rev: f107fa1ccccabf008d3663fa5fe34641a5dbbbd8
+      corekit-rev: 91fd68a72d7d2c2f30826a986572f6d21a23a401
       platform-setup: true
       verify-product-runtime: true
       runner: ${{ matrix.runner }}
@@ -132,7 +132,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: Project-Shinkirou/ShinkiEMU-CoreKit
-          ref: f107fa1ccccabf008d3663fa5fe34641a5dbbbd8
+          ref: 91fd68a72d7d2c2f30826a986572f6d21a23a401
           path: CoreKit
           lfs: true
           persist-credentials: false
@@ -178,9 +178,9 @@ jobs:
     permissions:
       contents: write
       actions: read
-    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-publish.yml@f107fa1ccccabf008d3663fa5fe34641a5dbbbd8
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-publish.yml@91fd68a72d7d2c2f30826a986572f6d21a23a401
     with:
-      corekit-rev: f107fa1ccccabf008d3663fa5fe34641a5dbbbd8
+      corekit-rev: 91fd68a72d7d2c2f30826a986572f6d21a23a401
       plugin-id: shinki.emu.cmvs
       targets: ${{ needs.plan.outputs.targets }}
       artifact-pattern: '*-shinki.emu.cmvs-*'

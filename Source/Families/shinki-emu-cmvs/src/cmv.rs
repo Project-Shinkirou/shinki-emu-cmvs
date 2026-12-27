@@ -10,6 +10,8 @@ use std::ops::Range;
 
 const MAX_PIXELS: usize = 64 * 1024 * 1024;
 const MAX_DECODED_BYTES: usize = 256 * 1024 * 1024;
+// At most one optional checkpoint per decoder. Large videos keep streaming.
+const MAX_CHECKPOINT_BYTES: usize = 8 * 1024 * 1024;
 const INDEX_START: usize = 44;
 const INDEX_BYTES: usize = 20;
 
@@ -23,13 +25,14 @@ pub struct CmvMetadata {
     pub has_alpha: bool,
 }
 
-/// Retains one decoded frame. Returned textures share its pixels until the next
-/// real update; backwards seeks rebuild all predecessor deltas from frame zero.
+/// Returned textures share the retained frame until its next real update.
+/// Remember the most recent nonzero rewind target for repeated subranges.
 pub struct CmvDecoder {
     source: OwnedByteBuffer,
     metadata: CmvMetadata,
     data_base: usize,
     current: Option<u32>,
+    checkpoint: Option<(u32, TextureFrame)>,
     frame: TextureFrame,
 }
 
@@ -94,6 +97,7 @@ impl CmvDecoder {
             metadata,
             data_base,
             current: None,
+            checkpoint: None,
             frame: TextureFrame {
                 width: metadata.width,
                 height: metadata.height,
@@ -113,10 +117,31 @@ impl CmvDecoder {
         if self.current == Some(index) {
             return Ok(self.frame.clone());
         }
-        let start = match self.current {
-            Some(current) if current < index => current + 1,
-            _ => 0,
+        match self.current {
+            Some(current) if index < current => self.rewind(index),
+            Some(current) => self.decode_range(current + 1, index),
+            None => self.decode_range(0, index),
+        }
+    }
+
+    #[cold]
+    fn rewind(&mut self, index: u32) -> Result<TextureFrame, CoreError> {
+        let start = if let Some((saved, frame)) = &self.checkpoint
+            && *saved <= index
+        {
+            self.frame = frame.clone();
+            *saved + 1
+        } else {
+            0
         };
+        let frame = self.decode_range(start, index)?;
+        if index != 0 && self.frame.rgba8.len() <= MAX_CHECKPOINT_BYTES {
+            self.checkpoint = Some((index, frame.clone()));
+        }
+        Ok(frame)
+    }
+
+    fn decode_range(&mut self, start: u32, index: u32) -> Result<TextureFrame, CoreError> {
         // A failed update invalidates the partially written retained surface.
         // The next request must replay a complete keyframe before any delta.
         self.current = None;

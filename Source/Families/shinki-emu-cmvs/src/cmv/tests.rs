@@ -113,7 +113,12 @@ fn rgb_delta_inherits_and_backwards_seek_replays() {
     let mut decoder = CmvDecoder::new(bytes.into()).unwrap();
     let black = decoder.decode_frame(0).unwrap();
     assert_eq!(&black.rgba8[..4], &[0, 0, 0, 255]);
-    assert_eq!(decoder.decode_frame(1).unwrap(), black);
+    let inherited = decoder.decode_frame(1).unwrap();
+    assert_eq!(
+        inherited.rgba8.allocation_ptr(),
+        black.rgba8.allocation_ptr()
+    );
+    assert_eq!(inherited, black);
     let gray = decoder.decode_frame(2).unwrap();
     assert_eq!(&gray.rgba8[..4], &[128, 128, 128, 255]);
     assert_eq!(decoder.decode_frame(1).unwrap(), black);
@@ -214,4 +219,52 @@ fn ac_run_selector_and_run_length_are_bounded() {
     assert!(jbpd::decode_ac(&tree, &mut bits, &[1; 16], &mut block).is_err());
     let mut bits = JBitStream::new(&[0], 0, 1, "CMV_TEST").unwrap();
     assert!(jbpd::decode_ac(&tree, &mut bits, &[64; 16], &mut block).is_err());
+}
+
+#[test]
+fn repeated_rewind_reuses_a_complete_frame_and_preserves_delta_history() {
+    let bytes = container(
+        true,
+        &[
+            frame(Some(128), -1024, false),
+            frame(Some(0), 0, true),
+            frame(Some(1024), 0, false),
+            frame(Some(0), 0, true),
+        ],
+    );
+    let mut decoder = CmvDecoder::new(bytes.into()).unwrap();
+    let expected = decoder.decode_frame(3).unwrap();
+    assert!(decoder.checkpoint.is_none());
+    let start = decoder.decode_frame(1).unwrap();
+    assert_ne!(expected, start);
+    assert_eq!(decoder.decode_frame(3).unwrap(), expected);
+    let again = decoder.decode_frame(1).unwrap();
+    assert_eq!(again.rgba8.allocation_ptr(), start.rgba8.allocation_ptr());
+    assert_eq!(decoder.decode_frame(3).unwrap(), expected);
+    assert_eq!(decoder.decode_frame(2).unwrap(), expected);
+    assert_eq!(decoder.decode_frame(1).unwrap(), start);
+    assert_eq!(decoder.decode_frame(0).unwrap(), start);
+}
+
+#[test]
+#[ignore = "manual timing of a synthetic nonzero CMV loop"]
+fn benchmark_repeated_subrange() {
+    use std::{hint::black_box, time::Instant};
+    let bytes = container(false, &vec![frame(None, 0, false); 1010]);
+    for cached in [false, true] {
+        let mut decoder = CmvDecoder::new(bytes.clone().into()).unwrap();
+        decoder.decode_frame(1009).unwrap();
+        decoder.decode_frame(1000).unwrap();
+        decoder.decode_frame(1009).unwrap();
+        let start = Instant::now();
+        for _ in 0..10 {
+            if !cached {
+                decoder.checkpoint = None;
+            }
+            for i in 1000..1010 {
+                black_box(decoder.decode_frame(i).unwrap());
+            }
+        }
+        eprintln!("CMV cached={cached} ten loops {:?}", start.elapsed());
+    }
 }

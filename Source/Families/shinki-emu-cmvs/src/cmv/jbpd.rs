@@ -118,6 +118,10 @@ pub(super) fn decode(
         previous = previous.wrapping_add(amplitude(&mut dc_bits, count)?);
         dc.push(previous);
     }
+    // Establish unique ownership only on the first written tile. An entirely
+    // inherited delta must keep sharing the previous surface.
+    let mut pending = Some(&mut output.rgba8);
+    let mut pixels: &mut [u8] = &mut [];
     let mut macroblock = 0;
     for tile in 0..list_count {
         let extent = u16_at(source, list_start + tile * 2)?;
@@ -149,8 +153,11 @@ pub(super) fn decode(
                     }
                 }
                 if !inherit {
+                    if let Some(buffer) = pending.take() {
+                        pixels = buffer.make_mut_for_update();
+                    }
                     paint(
-                        output.rgba8.make_mut_for_update(),
+                        pixels,
                         metadata,
                         [tile_x + col * 16, tile_y + row * 16],
                         &blocks,
