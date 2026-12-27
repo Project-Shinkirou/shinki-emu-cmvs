@@ -49,7 +49,7 @@ pub(crate) fn fixture() -> (tempfile::TempDir, CmvsArchive) {
             },
         )]),
         loose: BTreeMap::new(),
-        scheme: CmvsSchemeProfile {
+        scheme: Some(CmvsSchemeProfile {
             version: 5,
             cpz5_secret: vec![0; 24],
             md5_variant: "A".into(),
@@ -62,7 +62,7 @@ pub(crate) fn fixture() -> (tempfile::TempDir, CmvsArchive) {
             index_addend: 0,
             index_subtrahend: 0,
             dir_key_addend: vec![0; 4],
-        },
+        }),
         ephemeral_entry: Mutex::new(Some(("test-0".into(), bytes))),
     };
     (root, archive)

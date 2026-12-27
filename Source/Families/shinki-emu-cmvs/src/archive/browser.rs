@@ -5,6 +5,10 @@ use shinki_emu_sdk::vfs::{self, Entry, Format, IndexedVfs, ReadOnlyVfs};
 use std::{collections::BTreeMap, io, path::Path};
 
 pub(crate) fn mount(root: &Path) -> io::Result<Box<dyn ReadOnlyVfs>> {
+    if !root.join(crate::CMVS_PROFILE_FILE).try_exists()? {
+        let directory = vfs::DirectoryVfs::new(root)?;
+        return loose(directory.entries()?, Some(root), None);
+    }
     let archive = crate::mount_cmvs(root, Path::new(crate::CMVS_PROFILE_FILE))
         .map_err(|_| io::ErrorKind::InvalidData)?;
     Ok(Box::new(browse(archive, None)?))
@@ -14,7 +18,13 @@ pub(crate) fn mount_tree(tree: shinki_emu_abi::FileTreeV1) -> io::Result<Box<dyn
     use std::{collections::BTreeSet, io::Read, path::PathBuf};
     // The browser session owns the read-only grant until all readers are dropped.
     let tree = unsafe { vfs::FileTreeVfs::new(tree)? };
-    let mut file = tree.open(crate::CMVS_PROFILE_FILE)?;
+    let mut file = match tree.open(crate::CMVS_PROFILE_FILE) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return loose(tree.entries()?, None, Some(tree));
+        }
+        Err(error) => return Err(error),
+    };
     if file.len() > 1024 * 1024 {
         return Err(io::ErrorKind::FileTooLarge.into());
     }
@@ -50,6 +60,70 @@ pub(crate) fn mount_tree(tree: shinki_emu_abi::FileTreeV1) -> io::Result<Box<dyn
     )
     .map_err(|_| io::ErrorKind::InvalidData)?;
     Ok(Box::new(browse(archive, Some(tree))?))
+}
+
+/// A standalone PS2A directory has no CPZ scheme. Never treat a partial
+/// archive installation or a broken profile as a loose game.
+fn loose(
+    entries: Vec<Entry>,
+    root: Option<&Path>,
+    tree: Option<vfs::FileTreeVfs>,
+) -> io::Result<Box<dyn ReadOnlyVfs>> {
+    let sources = Sources(tree.as_ref());
+    let mut loose = BTreeMap::new();
+    for entry in entries {
+        let path = entry.path;
+        let lower = path.to_ascii_lowercase();
+        if lower.ends_with(".cpz") {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        if lower.starts_with("save/")
+            || lower.starts_with('.')
+            || !matches!(
+                lower.rsplit_once('.').map(|(_, ext)| ext),
+                Some("ps3" | "pb2" | "pb3" | "wav" | "ogg" | "mgv" | "cmv" | "png" | "bmp")
+            ) && lower != "cmvs.cfg"
+        {
+            continue;
+        }
+        let physical = match root {
+            Some(root) => shinki_emu_sdk::resolve_game_file(root, &path)
+                .map_err(|_| io::ErrorKind::InvalidData)?,
+            None => path.clone().into(),
+        };
+        let stamp = sources
+            .stamp(&physical)
+            .map_err(|_| io::ErrorKind::InvalidData)?;
+        loose.insert(
+            path,
+            super::LooseSource {
+                path: physical,
+                byte_size: stamp.byte_size,
+                source_stamp: stamp,
+            },
+        );
+    }
+    let archive = CmvsArchive {
+        prefix: "cmvs:/".into(),
+        game_root: None,
+        archives: Vec::new(),
+        entries: BTreeMap::new(),
+        loose,
+        scheme: None,
+        ephemeral_entry: std::sync::Mutex::new(None),
+    };
+    let start = archive
+        .loose
+        .get("start.ps3")
+        .ok_or(io::ErrorKind::NotFound)?;
+    if start.byte_size > 64 * 1024 * 1024 {
+        return Err(io::ErrorKind::FileTooLarge.into());
+    }
+    let bytes = archive
+        .read_loose_from(start, 0, start.byte_size, sources)
+        .map_err(|_| io::ErrorKind::InvalidData)?;
+    crate::parse_ps2a(&bytes).map_err(|_| io::ErrorKind::InvalidData)?;
+    Ok(Box::new(browse(archive, tree)?))
 }
 
 fn is_pb(path: &str) -> bool {
@@ -98,7 +172,11 @@ fn browse(archive: CmvsArchive, tree: Option<vfs::FileTreeVfs>) -> io::Result<im
     }
     for (role, source) in &archive.loose {
         sources.push((
-            format!("logical/loose/{role}"),
+            if archive.archives.is_empty() {
+                format!("logical/{role}")
+            } else {
+                format!("logical/loose/{role}")
+            },
             format!("{}loose/{role}", archive.prefix),
             source.byte_size,
         ));
@@ -152,4 +230,33 @@ fn browser_reads_both_views_from_the_runtime_cache() {
         assert_eq!(browser.read(entry.id, Format::Raw, 8, &mut dst).unwrap(), 5);
         assert_eq!(&dst, b"bytes");
     }
+}
+
+#[test]
+fn loose_browser_requires_a_script_and_excludes_saves_and_partial_cpz_games() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    std::fs::create_dir(root.join("save")).unwrap();
+    std::fs::write(root.join("save/slot.png"), b"private").unwrap();
+    assert!(mount(root).is_err());
+    // Minimal PS2A with one literal byte and no names, metadata or strings.
+    let mut bytes = [0; 50];
+    bytes[..4].copy_from_slice(crate::PS2A_MAGIC);
+    bytes[4] = 48;
+    bytes[0x14] = 1;
+    bytes[0x24] = 2;
+    bytes[0x28] = 1;
+    bytes[48..].copy_from_slice(&[0x7e, 0x7c]);
+    std::fs::write(root.join("start.ps3"), bytes).unwrap();
+    let browser = mount(root).unwrap();
+    let entries = browser.entries().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].path, "logical/start.ps3");
+    let mut magic = [0; 4];
+    browser
+        .read(entries[0].id, Format::Raw, 0, &mut magic)
+        .unwrap();
+    assert_eq!(&magic, crate::PS2A_MAGIC);
+    std::fs::write(root.join("missing-profile.cpz"), b"CPZ5").unwrap();
+    assert!(mount(root).is_err());
 }

@@ -80,7 +80,7 @@ pub struct CmvsArchive {
     entries: BTreeMap<String, MountedEntry>,
     loose: BTreeMap<String, LooseSource>,
 #[cfg(not(target_arch="wasm32"))]
-    scheme: CmvsSchemeProfile,
+    scheme: Option<CmvsSchemeProfile>,
     ephemeral_entry: Mutex<Option<(String, OwnedByteBuffer)>>,
 }
 
@@ -110,7 +110,7 @@ impl CmvsArchive {
     fn loose_role_from_uri(&self, uri: &str) -> Option<String> {
         let loose_prefix = format!("{}loose/", self.prefix);
         let role = uri.strip_prefix(&loose_prefix)?;
-        if role.is_empty() || role.contains('/') {
+        if role.is_empty() {
             return None;
         }
         self.loose.contains_key(role).then(|| role.to_owned())
@@ -306,7 +306,10 @@ fn decode_entry(&self,_:&MountedEntry)->Result<(OwnedByteBuffer,bool),CoreError>
         if sources.0.is_none() {
             verify_archive_stamp(archive)?;
         }
-        decrypt_cpz5_entry(&archive.header, &entry.descriptor, &mut bytes, &self.scheme)?;
+        let scheme = self.scheme.as_ref().ok_or_else(|| {
+            invalid("SHINKI_EMU_CMVS_CPZ_PROFILE", "Missing CPZ archive profile")
+        })?;
+        decrypt_cpz5_entry(&archive.header, &entry.descriptor, &mut bytes, scheme)?;
         let bytes = OwnedByteBuffer::from(bytes);
         if ephemeral {
             let mut resident = self.ephemeral_entry.lock().map_err(|_| {
