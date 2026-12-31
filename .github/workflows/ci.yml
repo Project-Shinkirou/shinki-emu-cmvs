@@ -33,14 +33,14 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.tag.outputs.version }}
+      web: ${{ steps.tag.outputs.web }}
       matrix: ${{ steps.matrix.outputs.matrix }}
       targets: ${{ steps.matrix.outputs.targets }}
     steps:
       - uses: actions/checkout@v7
-        if: github.event_name == 'push' && github.ref_type == 'tag'
         with:
-          ref: refs/heads/main
-          fetch-depth: 0
+          ref: ${{ github.event_name == 'push' && github.ref_type == 'tag' && 'refs/heads/main' || github.sha }}
+          fetch-depth: ${{ github.event_name == 'push' && github.ref_type == 'tag' && '0' || '1' }}
           persist-credentials: false
       - name: Require the owner repository and main ancestry
         id: tag
@@ -55,32 +55,27 @@ jobs:
             echo "::error::The tagged commit must be reachable from main."
             exit 1
           fi
+          web=$(git show "$GITHUB_SHA:.shinki/web-target.json" | jq -er '.target | select(. == "wasm32-unknown-emscripten")')
+          echo "web=$web" >> "$GITHUB_OUTPUT"
+          ohos=$(git show "$GITHUB_SHA:.shinki/core.toml" | python3 -c 'import sys,tomllib; targets=tomllib.loads(sys.stdin.read())["ohos"]["targets"]; (target,)=[k for k,v in targets.items() if v["workflow"]]; print(target)')
+          echo "ohos=$ohos" >> "$GITHUB_OUTPUT"
           printf 'version=%s\n' "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
       - name: Select the CI matrix
         id: matrix
         shell: bash
         env:
           RELEASE_VERSION: ${{ steps.tag.outputs.version }}
+          WEB_TARGET: ${{ steps.tag.outputs.web }}
+          OHOS_TARGET: ${{ steps.tag.outputs.ohos }}
           STANDALONE_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.standalone_only }}
-          ROWS: >-
-            [
-              {"target":"x86_64-pc-windows-msvc","runner":"windows-2022","mode":"standalone"},
-              {"target":"x86_64-unknown-linux-gnu","runner":"ubuntu-24.04","mode":"standalone"},
-              {"target":"x86_64-apple-darwin","runner":"macos-15-intel","mode":"standalone"},
-              {"target":"aarch64-apple-darwin","runner":"macos-15","mode":"standalone"},
-              {"target":"aarch64-linux-android","runner":"ubuntu-24.04","mode":"standalone"},
-              {"target":"x86_64-linux-android","runner":"ubuntu-24.04","mode":"standalone"},
-              {"target":"aarch64-apple-ios","runner":"macos-15","mode":"signed-input"},
-              {"target":"aarch64-apple-ios-sim","runner":"macos-15","mode":"signed-input"},
-              {"target":"x86_64-apple-ios","runner":"macos-15-intel","mode":"signed-input"}
-            ]
         run: |
+          ROWS=$(git show "$GITHUB_SHA:.shinki/targets.json")
           rows=$(jq -c --arg release "$RELEASE_VERSION" --arg standalone "$STANDALONE_ONLY" 'map(select(($release == "" and $standalone != "true") or .mode == "standalone" or ($release != "" and .target == "aarch64-apple-ios")))' <<< "$ROWS")
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             rows=$(jq -c 'map(select(.target == "x86_64-unknown-linux-gnu"))' <<< "$rows")
           fi
           matrix=$(jq -c '{include: .}' <<< "$rows")
-          targets=$(jq -c 'map(.target) + ["aarch64-unknown-linux-ohos","wasm32-unknown-emscripten"]' <<< "$rows")
+          targets=$(jq -c --arg web "$WEB_TARGET" --arg ohos "$OHOS_TARGET" 'map(.target) + ([$ohos,$web] | map(select(length > 0)))' <<< "$rows")
           printf 'matrix=%s\ntargets=%s\n' "$matrix" "$targets" >> "$GITHUB_OUTPUT"
 
   core:
@@ -89,9 +84,9 @@ jobs:
       max-parallel: 2
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-ci.yml@df6b96652c9a7f23f2545df878a3d6420396ad05
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-ci.yml@0799e98441e2d7ae71405dd9f212df2a72a4225e
     with:
-      corekit-rev: df6b96652c9a7f23f2545df878a3d6420396ad05
+      corekit-rev: 0799e98441e2d7ae71405dd9f212df2a72a4225e
       platform-setup: true
       verify-product-runtime: true
       runner: ${{ matrix.runner }}
@@ -118,6 +113,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
+      WEB_TARGET: ${{ needs.plan.outputs.web }}
       CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
       CARGO_BUILD_JOBS: '2'
       EMCC_CORES: '2'
@@ -132,7 +128,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: Project-Shinkirou/ShinkiEMU-CoreKit
-          ref: df6b96652c9a7f23f2545df878a3d6420396ad05
+          ref: 0799e98441e2d7ae71405dd9f212df2a72a4225e
           path: CoreKit
           lfs: true
           persist-credentials: false
@@ -149,7 +145,7 @@ jobs:
           set -eo pipefail
           test "$(git -C core rev-parse HEAD)" = "$GITHUB_SHA"
           rustup update stable --no-self-update
-          rustup target add wasm32-unknown-emscripten
+          rustup target add "$WEB_TARGET"
           git init -q emsdk
           git -C emsdk fetch --depth=1 https://github.com/emscripten-core/emsdk.git 9981799f744be74ac67b1c1813ff172f63be0630
           git -C emsdk checkout -q --detach FETCH_HEAD
@@ -162,11 +158,11 @@ jobs:
           PYTHONPATH=Manager/Platforms/Web python3 -B -c 'from pathlib import Path as P; from web import package_core; package_core(P("core").resolve(), P("core/web/web.json"), P("core/web/out"), P("runner"), "http://localhost")'
           python3 -B CoreKit/tools/core-ci/stage_web.py \
             --source core --repo "https://github.com/$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" \
-            --plugin shinki.emu.cmvs --version "$GITHUB_REF_NAME" --target wasm32-unknown-emscripten \
+            --plugin shinki.emu.cmvs --version "$GITHUB_REF_NAME" --target "$WEB_TARGET" \
             --bundle runner/v2/shinki.emu.cmvs-web.zip --output staged-web
       - uses: actions/upload-artifact@v7
         with:
-          name: standalone-shinki.emu.cmvs-wasm32-unknown-emscripten
+          name: standalone-shinki.emu.cmvs-${{ env.WEB_TARGET }}
           path: staged-web/
           if-no-files-found: error
           compression-level: 0
@@ -178,9 +174,9 @@ jobs:
     permissions:
       contents: write
       actions: read
-    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-publish.yml@df6b96652c9a7f23f2545df878a3d6420396ad05
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-publish.yml@0799e98441e2d7ae71405dd9f212df2a72a4225e
     with:
-      corekit-rev: df6b96652c9a7f23f2545df878a3d6420396ad05
+      corekit-rev: 0799e98441e2d7ae71405dd9f212df2a72a4225e
       plugin-id: shinki.emu.cmvs
       targets: ${{ needs.plan.outputs.targets }}
       artifact-pattern: '*-shinki.emu.cmvs-*'
